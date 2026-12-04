@@ -986,12 +986,12 @@ mod tests {
                 .messages
                 .iter()
                 .find(|m| m.stream == 6 && m.function == 11)
-                .expect("default.SMD S6F11");
+                .expect("GEM300_E87_E82_Full.SMD S6F11");
             let r = cat
                 .messages
                 .iter()
                 .find(|m| m.stream == 6 && m.function == 12)
-                .expect("default.SMD S6F12");
+                .expect("GEM300_E87_E82_Full.SMD S6F12");
             (p.body_secs2().unwrap(), r.body_secs2().unwrap())
         };
 

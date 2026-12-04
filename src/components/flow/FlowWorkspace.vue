@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, markRaw, nextTick, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import { invoke } from "@tauri-apps/api/core";
 import { VueFlow, useVueFlow, type Connection } from "@vue-flow/core";
 import { Background } from "@vue-flow/background";
@@ -281,8 +281,16 @@ async function addPreset(kind: PresetKind) {
 }
 
 async function removeFlow() {
-  if (!activeId.value) return;
-  flows.value = flows.value.filter((f) => f.id !== activeId.value);
+  const id = activeId.value;
+  if (!id) return;
+  try {
+    await ElMessageBox.confirm(t("flow.deleteConfirm"), t("msg.confirm"), {
+      type: "warning",
+    });
+  } catch {
+    return; // cancelled / 用户取消
+  }
+  flows.value = flows.value.filter((f) => f.id !== id);
   activeId.value = flows.value[0]?.id ?? null;
   applyFlow(flows.value[0] ?? null);
   await flushSave();
@@ -665,7 +673,7 @@ function onEdgeClick() {
 
 .muted {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .body {
@@ -689,16 +697,14 @@ function onEdgeClick() {
 
 .side.is-drop,
 .flow-ws.is-dragging-send :deep(.vue-flow__node .fn.send) {
-  outline: 2px dashed var(--arr-h2e-fg);
+  outline: 2px dashed var(--el-color-primary);
   outline-offset: -2px;
 }
 
 .sec {
   padding: 8px 10px 4px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--muted);
 }
 
@@ -708,7 +714,6 @@ function onEdgeClick() {
   margin: 4px 8px;
   padding: 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
   background: var(--btn-bg);
   color: inherit;
   cursor: grab;
@@ -726,9 +731,8 @@ function onEdgeClick() {
   display: flex;
   gap: 6px;
   padding: 4px 6px;
-  border-radius: 4px;
   cursor: grab;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .msg:hover {
@@ -737,7 +741,7 @@ function onEdgeClick() {
 
 .sf {
   color: var(--sf-color);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
 }
 
 .mn {
@@ -759,8 +763,13 @@ function onEdgeClick() {
 .canvas :deep(.vue-flow__controls) {
   box-shadow: none;
   border: 1px solid var(--border);
-  border-radius: 6px;
   overflow: hidden;
+}
+
+.canvas :deep(.vue-flow__controls-button) {
+  background: var(--panel);
+  border-bottom-color: var(--border);
+  fill: var(--text);
 }
 
 .canvas :deep(.vue-flow__edge-path) {
@@ -768,7 +777,7 @@ function onEdgeClick() {
 }
 
 .canvas :deep(.vue-flow__edge.selected .vue-flow__edge-path) {
-  stroke: var(--arr-h2e-fg);
+  stroke: var(--el-color-primary);
   stroke-width: 2.5;
 }
 
@@ -776,16 +785,12 @@ function onEdgeClick() {
   min-width: 140px;
   padding: 8px 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
   background: var(--panel);
-  box-shadow: var(--shadow);
   font-size: 12px;
 }
 
 .canvas :deep(.fn .k) {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -796,31 +801,31 @@ function onEdgeClick() {
 
 .canvas :deep(.fn .sub) {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .canvas :deep(.fn.trigger) {
-  border-color: var(--arr-h2e-fg);
+  border-top: 3px solid var(--el-color-primary);
 }
 
 .canvas :deep(.fn.branch) {
-  border-color: var(--sys-color);
+  border-top: 3px solid var(--text);
 }
 
 .canvas :deep(.fn .handles) {
   display: flex;
   justify-content: space-between;
   margin-top: 6px;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted);
 }
 
 .canvas :deep(.vue-flow__node.is-running .fn),
 .canvas :deep(.vue-flow__node.is-then .fn) {
-  outline: 2px solid var(--arr-h2e-fg);
+  outline: 2px solid var(--el-color-primary);
 }
 
 .canvas :deep(.vue-flow__node.is-ok .fn) {
@@ -828,6 +833,6 @@ function onEdgeClick() {
 }
 
 .canvas :deep(.vue-flow__node.is-else .fn) {
-  outline: 2px solid var(--arr-e2h-fg);
+  outline: 2px solid var(--el-color-warning);
 }
 </style>

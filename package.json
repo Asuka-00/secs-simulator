@@ -3,6 +3,7 @@
   "private": true,
   "version": "1.1.1",
   "license": "Apache-2.0",
+  "author": "Kairo",
   "type": "module",
   "packageManager": "pnpm@11.7.0",
   "engines": {
@@ -17,6 +18,8 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@fontsource/ibm-plex-sans": "^5.3.0",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-opener": "^2",
     "@tauri-apps/plugin-process": "^2",

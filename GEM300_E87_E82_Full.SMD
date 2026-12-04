@@ -448,6 +448,84 @@
       </L>
     </DataItem>
   </S1F20>
+  <S1F21>
+    <Header>
+      <MessageName>S1F21</MessageName>
+      <Description PairName="S1F21">Data Variable Namelist Request</Description>
+      <Stream>1</Stream>
+      <Function>21</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="1" Fixed="True" ItemName="VIDCOUNT">
+        <U4 Count="1" Fixed="True" ItemName="VID">0</U4>
+      </L>
+    </DataItem>
+  </S1F21>
+  <S1F22>
+    <Header>
+      <MessageName>S1F22</MessageName>
+      <Description PairName="S1F21">Data Variable Namelist</Description>
+      <Stream>1</Stream>
+      <Function>22</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="1" Fixed="True" ItemName="VIDCOUNT">
+        <L Count="3" Fixed="True" ItemName="">
+          <U4 Count="1" Fixed="True" ItemName="VID">0</U4>
+          <A Count="0" Fixed="True" ItemName="DVVALNAME" />
+          <A Count="0" Fixed="True" ItemName="UNITS" />
+        </L>
+      </L>
+    </DataItem>
+  </S1F22>
+  <S1F23>
+    <Header>
+      <MessageName>S1F23</MessageName>
+      <Description PairName="S1F23">Collection Event Namelist Request</Description>
+      <Stream>1</Stream>
+      <Function>23</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="1" Fixed="True" ItemName="CEIDCOUNT">
+        <U4 Count="1" Fixed="True" ItemName="CEID">0</U4>
+      </L>
+    </DataItem>
+  </S1F23>
+  <S1F24>
+    <Header>
+      <MessageName>S1F24</MessageName>
+      <Description PairName="S1F23">Collection Event Namelist</Description>
+      <Stream>1</Stream>
+      <Function>24</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="1" Fixed="True" ItemName="CEIDCOUNT">
+        <L Count="3" Fixed="True" ItemName="">
+          <U4 Count="1" Fixed="True" ItemName="CEID">0</U4>
+          <A Count="0" Fixed="True" ItemName="CENAME" />
+          <L Count="1" Fixed="True" ItemName="VIDCOUNT">
+            <U4 Count="1" Fixed="True" ItemName="VID">0</U4>
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S1F24>
   <S2F1>
     <Header>
       <MessageName>S2F1</MessageName>
@@ -1495,7 +1573,7 @@
   <S2F49>
     <Header>
       <MessageName>S2F49</MessageName>
-      <Description PairName="S2F49">Data Report Create Request</Description>
+      <Description PairName="S2F49">Enhanced Remote Command</Description>
       <Stream>2</Stream>
       <Function>49</Function>
       <Direction>H-&gt;E</Direction>
@@ -1505,11 +1583,14 @@
     </Header>
     <DataItem>
       <L Count="4" Fixed="True" ItemName="">
-        <U2 Count="1" Fixed="True" ItemName="DATAID">0</U2>
-        <U2 Count="1" Fixed="True" ItemName="RPTID">0</U2>
-        <A Count="0" Fixed="True" ItemName="DATASRC" />
-        <L Count="1" Fixed="True" ItemName="VARCOUNT">
-          <U2 Count="1" Fixed="True" ItemName="VID">0</U2>
+        <U4 Count="1" Fixed="True" ItemName="DATAID">0</U4>
+        <A Count="0" Fixed="True" ItemName="OBJSPEC" />
+        <A Count="0" Fixed="True" ItemName="RCMD" />
+        <L Count="1" Fixed="True" ItemName="CPCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <A Count="0" Fixed="True" ItemName="CPNAME" />
+            <A Count="0" Fixed="True" ItemName="CPVAL" />
+          </L>
         </L>
       </L>
     </DataItem>
@@ -1517,7 +1598,7 @@
   <S2F50>
     <Header>
       <MessageName>S2F50</MessageName>
-      <Description PairName="S2F49">Data Report Create Request</Description>
+      <Description PairName="S2F49">Enhanced Remote Command Acknowledge</Description>
       <Stream>2</Stream>
       <Function>50</Function>
       <Direction>H&lt;-E</Direction>
@@ -1527,8 +1608,13 @@
     </Header>
     <DataItem>
       <L Count="2" Fixed="True" ItemName="">
-        <U2 Count="1" Fixed="True" ItemName="RPTID">0</U2>
-        <U2 Count="1" Fixed="True" ItemName="ERRCODE">0</U2>
+        <B Count="1" Fixed="True" ItemName="HCACK">0</B>
+        <L Count="1" Fixed="True" ItemName="CPCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <A Count="0" Fixed="True" ItemName="CPNAME" />
+            <U1 Count="1" Fixed="True" ItemName="CEPACK">0</U1>
+          </L>
+        </L>
       </L>
     </DataItem>
   </S2F50>
@@ -2069,6 +2155,447 @@
       <B Count="1" Fixed="True" ItemName="MIDAC">0</B>
     </DataItem>
   </S3F14>
+  <S3F17>
+    <Header>
+      <MessageName>S3F17</MessageName>
+      <Description PairName="S3F17">Carrier Action Request</Description>
+      <Stream>3</Stream>
+      <Function>17</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="5" Fixed="True" ItemName="">
+        <U4 Count="1" Fixed="True" ItemName="DATAID">0</U4>
+        <A Count="0" Fixed="True" ItemName="CARRIERACTION" />
+        <A Count="0" Fixed="True" ItemName="CARRIERID" />
+        <U1 Count="1" Fixed="True" ItemName="PTN">1</U1>
+        <L Count="1" Fixed="True" ItemName="CATTRCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <A Count="0" Fixed="True" ItemName="CATTRID" />
+            <A Count="0" Fixed="True" ItemName="CATTRDATA" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S3F17>
+  <S3F18>
+    <Header>
+      <MessageName>S3F18</MessageName>
+      <Description PairName="S3F17">Carrier Action Acknowledge</Description>
+      <Stream>3</Stream>
+      <Function>18</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <U1 Count="1" Fixed="True" ItemName="CAACK">0</U1>
+        <L Count="1" Fixed="True" ItemName="ERRORCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <U2 Count="1" Fixed="True" ItemName="ERRCODE">0</U2>
+            <A Count="0" Fixed="True" ItemName="ERRTEXT" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S3F18>
+  <S3F19>
+    <Header>
+      <MessageName>S3F19</MessageName>
+      <Description PairName="S3F19">Cancel All Carrier Out Request</Description>
+      <Stream>3</Stream>
+      <Function>19</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem />
+  </S3F19>
+  <S3F20>
+    <Header>
+      <MessageName>S3F20</MessageName>
+      <Description PairName="S3F19">Cancel All Carrier Out Acknowledge</Description>
+      <Stream>3</Stream>
+      <Function>20</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <U1 Count="1" Fixed="True" ItemName="CAACK">0</U1>
+        <L Count="1" Fixed="True" ItemName="ERRORCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <U2 Count="1" Fixed="True" ItemName="ERRCODE">0</U2>
+            <A Count="0" Fixed="True" ItemName="ERRTEXT" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S3F20>
+  <S3F21>
+    <Header>
+      <MessageName>S3F21</MessageName>
+      <Description PairName="S3F21">Port Group Definition</Description>
+      <Stream>3</Stream>
+      <Function>21</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="3" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="PORTGRPNAME" />
+        <U1 Count="1" Fixed="True" ItemName="PGRPACTION">0</U1>
+        <L Count="1" Fixed="True" ItemName="PTNCOUNT">
+          <U1 Count="1" Fixed="True" ItemName="PTN">1</U1>
+        </L>
+      </L>
+    </DataItem>
+  </S3F21>
+  <S3F22>
+    <Header>
+      <MessageName>S3F22</MessageName>
+      <Description PairName="S3F21">Port Group Definition Acknowledge</Description>
+      <Stream>3</Stream>
+      <Function>22</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <U1 Count="1" Fixed="True" ItemName="CAACK">0</U1>
+        <L Count="1" Fixed="True" ItemName="ERRORCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <U2 Count="1" Fixed="True" ItemName="ERRCODE">0</U2>
+            <A Count="0" Fixed="True" ItemName="ERRTEXT" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S3F22>
+  <S3F23>
+    <Header>
+      <MessageName>S3F23</MessageName>
+      <Description PairName="S3F23">Port Group Action</Description>
+      <Stream>3</Stream>
+      <Function>23</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="3" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="PGRPACTION" />
+        <A Count="0" Fixed="True" ItemName="PORTGRPNAME" />
+        <L Count="1" Fixed="True" ItemName="PARAMCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <A Count="0" Fixed="True" ItemName="PARAMNAME" />
+            <A Count="0" Fixed="True" ItemName="PARAMVAL" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S3F23>
+  <S3F24>
+    <Header>
+      <MessageName>S3F24</MessageName>
+      <Description PairName="S3F23">Port Group Action Acknowledge</Description>
+      <Stream>3</Stream>
+      <Function>24</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <U1 Count="1" Fixed="True" ItemName="CAACK">0</U1>
+        <L Count="1" Fixed="True" ItemName="ERRORCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <U2 Count="1" Fixed="True" ItemName="ERRCODE">0</U2>
+            <A Count="0" Fixed="True" ItemName="ERRTEXT" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S3F24>
+  <S3F25>
+    <Header>
+      <MessageName>S3F25</MessageName>
+      <Description PairName="S3F25">Port Action</Description>
+      <Stream>3</Stream>
+      <Function>25</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="3" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="PORTACTION" />
+        <U1 Count="1" Fixed="True" ItemName="PTN">1</U1>
+        <L Count="1" Fixed="True" ItemName="PARAMCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <A Count="0" Fixed="True" ItemName="PARAMNAME" />
+            <A Count="0" Fixed="True" ItemName="PARAMVAL" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S3F25>
+  <S3F26>
+    <Header>
+      <MessageName>S3F26</MessageName>
+      <Description PairName="S3F25">Port Action Acknowledge</Description>
+      <Stream>3</Stream>
+      <Function>26</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <U1 Count="1" Fixed="True" ItemName="CAACK">0</U1>
+        <L Count="1" Fixed="True" ItemName="ERRORCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <U2 Count="1" Fixed="True" ItemName="ERRCODE">0</U2>
+            <A Count="0" Fixed="True" ItemName="ERRTEXT" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S3F26>
+  <S3F27>
+    <Header>
+      <MessageName>S3F27</MessageName>
+      <Description PairName="S3F27">Change Access</Description>
+      <Stream>3</Stream>
+      <Function>27</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <U1 Count="1" Fixed="True" ItemName="ACCESSMODE">0</U1>
+        <L Count="1" Fixed="True" ItemName="PTNCOUNT">
+          <U1 Count="1" Fixed="True" ItemName="PTN">1</U1>
+        </L>
+      </L>
+    </DataItem>
+  </S3F27>
+  <S3F28>
+    <Header>
+      <MessageName>S3F28</MessageName>
+      <Description PairName="S3F27">Change Access Acknowledge</Description>
+      <Stream>3</Stream>
+      <Function>28</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <U1 Count="1" Fixed="True" ItemName="CAACK">0</U1>
+        <L Count="1" Fixed="True" ItemName="ERRORCOUNT">
+          <L Count="3" Fixed="True" ItemName="">
+            <U1 Count="1" Fixed="True" ItemName="PTN">1</U1>
+            <U2 Count="1" Fixed="True" ItemName="ERRCODE">0</U2>
+            <A Count="0" Fixed="True" ItemName="ERRTEXT" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S3F28>
+  <S3F29>
+    <Header>
+      <MessageName>S3F29</MessageName>
+      <Description PairName="S3F29">Carrier Tag Read Request</Description>
+      <Stream>3</Stream>
+      <Function>29</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="4" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="LOCID" />
+        <A Count="0" Fixed="True" ItemName="CARRIERSPEC" />
+        <A Count="0" Fixed="True" ItemName="DATASEG" />
+        <U4 Count="1" Fixed="True" ItemName="DATALENGTH">0</U4>
+      </L>
+    </DataItem>
+  </S3F29>
+  <S3F30>
+    <Header>
+      <MessageName>S3F30</MessageName>
+      <Description PairName="S3F29">Carrier Tag Read Data</Description>
+      <Stream>3</Stream>
+      <Function>30</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="DATA" />
+        <L Count="2" Fixed="True" ItemName="">
+          <U1 Count="1" Fixed="True" ItemName="CAACK">0</U1>
+          <L Count="1" Fixed="True" ItemName="ERRORCOUNT">
+            <L Count="2" Fixed="True" ItemName="">
+              <U2 Count="1" Fixed="True" ItemName="ERRCODE">0</U2>
+              <A Count="0" Fixed="True" ItemName="ERRTEXT" />
+            </L>
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S3F30>
+  <S3F31>
+    <Header>
+      <MessageName>S3F31</MessageName>
+      <Description PairName="S3F31">Carrier Tag Write Data</Description>
+      <Stream>3</Stream>
+      <Function>31</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="5" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="LOCID" />
+        <A Count="0" Fixed="True" ItemName="CARRIERSPEC" />
+        <A Count="0" Fixed="True" ItemName="DATASEG" />
+        <U4 Count="1" Fixed="True" ItemName="DATALENGTH">0</U4>
+        <A Count="0" Fixed="True" ItemName="DATA" />
+      </L>
+    </DataItem>
+  </S3F31>
+  <S3F32>
+    <Header>
+      <MessageName>S3F32</MessageName>
+      <Description PairName="S3F31">Carrier Tag Write Data Acknowledge</Description>
+      <Stream>3</Stream>
+      <Function>32</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <U1 Count="1" Fixed="True" ItemName="CAACK">0</U1>
+        <L Count="1" Fixed="True" ItemName="ERRORCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <U2 Count="1" Fixed="True" ItemName="ERRCODE">0</U2>
+            <A Count="0" Fixed="True" ItemName="ERRTEXT" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S3F32>
+  <S3F33>
+    <Header>
+      <MessageName>S3F33</MessageName>
+      <Description PairName="S3F33">Cancel All Carrier Notification</Description>
+      <Stream>3</Stream>
+      <Function>33</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem />
+  </S3F33>
+  <S3F34>
+    <Header>
+      <MessageName>S3F34</MessageName>
+      <Description PairName="S3F33">Cancel All Carrier Notification Acknowledge</Description>
+      <Stream>3</Stream>
+      <Function>34</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <U1 Count="1" Fixed="True" ItemName="CAACK">0</U1>
+        <L Count="1" Fixed="True" ItemName="ERRORCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <U2 Count="1" Fixed="True" ItemName="ERRCODE">0</U2>
+            <A Count="0" Fixed="True" ItemName="ERRTEXT" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S3F34>
+  <S3F35>
+    <Header>
+      <MessageName>S3F35</MessageName>
+      <Description PairName="S3F35">Carrier Re-create Request</Description>
+      <Stream>3</Stream>
+      <Function>35</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="4" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="CARRIERSPEC" />
+        <A Count="0" Fixed="True" ItemName="LOCID" />
+        <U1 Count="1" Fixed="True" ItemName="PTN">1</U1>
+        <L Count="1" Fixed="True" ItemName="CATTRCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <A Count="0" Fixed="True" ItemName="CATTRID" />
+            <A Count="0" Fixed="True" ItemName="CATTRDATA" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S3F35>
+  <S3F36>
+    <Header>
+      <MessageName>S3F36</MessageName>
+      <Description PairName="S3F35">Carrier Re-create Acknowledge</Description>
+      <Stream>3</Stream>
+      <Function>36</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <U1 Count="1" Fixed="True" ItemName="CAACK">0</U1>
+        <L Count="1" Fixed="True" ItemName="ERRORCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <U2 Count="1" Fixed="True" ItemName="ERRCODE">0</U2>
+            <A Count="0" Fixed="True" ItemName="ERRTEXT" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S3F36>
   <S4F1>
     <Header>
       <MessageName>S4F1</MessageName>
@@ -7666,6 +8193,94 @@
       </L>
     </DataItem>
   </S14F18>
+  <S14F19>
+    <Header>
+      <MessageName>S14F19</MessageName>
+      <Description PairName="S14F19">Generic Service Request</Description>
+      <Stream>14</Stream>
+      <Function>19</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="3" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="OBJSPEC" />
+        <A Count="0" Fixed="True" ItemName="SVCID" />
+        <L Count="1" Fixed="True" ItemName="PARAMCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <A Count="0" Fixed="True" ItemName="ATTRID" />
+            <A Count="0" Fixed="True" ItemName="ATTRDATA" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S14F19>
+  <S14F20>
+    <Header>
+      <MessageName>S14F20</MessageName>
+      <Description PairName="S14F19">Generic Service Data</Description>
+      <Stream>14</Stream>
+      <Function>20</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <L Count="1" Fixed="True" ItemName="ATTRCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <A Count="0" Fixed="True" ItemName="ATTRID" />
+            <A Count="0" Fixed="True" ItemName="ATTRDATA" />
+          </L>
+        </L>
+        <L Count="2" Fixed="True" ItemName="">
+          <U1 Count="1" Fixed="True" ItemName="OBJACK">0</U1>
+          <L Count="1" Fixed="True" ItemName="ERRORCOUNT">
+            <L Count="2" Fixed="True" ItemName="">
+              <U2 Count="1" Fixed="True" ItemName="ERRCODE">0</U2>
+              <A Count="0" Fixed="True" ItemName="ERRTEXT" />
+            </L>
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S14F20>
+  <S14F25>
+    <Header>
+      <MessageName>S14F25</MessageName>
+      <Description PairName="S14F25">Object Services Multi-block Inquire</Description>
+      <Stream>14</Stream>
+      <Function>25</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>True</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <U4 Count="1" Fixed="True" ItemName="DATAID">0</U4>
+        <U4 Count="1" Fixed="True" ItemName="DATALENGTH">0</U4>
+      </L>
+    </DataItem>
+  </S14F25>
+  <S14F26>
+    <Header>
+      <MessageName>S14F26</MessageName>
+      <Description PairName="S14F25">Object Services Multi-block Grant</Description>
+      <Stream>14</Stream>
+      <Function>26</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <B Count="1" Fixed="True" ItemName="GRANT">0</B>
+    </DataItem>
+  </S14F26>
   <S15F1>
     <Header>
       <MessageName>S15F1</MessageName>
@@ -9959,6 +10574,479 @@
     </Header>
     <DataItem />
   </S16F10>
+  <S16F11>
+    <Header>
+      <MessageName>S16F11</MessageName>
+      <Description PairName="S16F11">PRJobCreateEnh Request</Description>
+      <Stream>16</Stream>
+      <Function>11</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="6" Fixed="True" ItemName="">
+        <U4 Count="1" Fixed="True" ItemName="DATAID">0</U4>
+        <A Count="0" Fixed="True" ItemName="PRJOBID" />
+        <B Count="1" Fixed="True" ItemName="MF">13</B>
+        <L Count="1" Fixed="True" ItemName="CARRIERCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <A Count="0" Fixed="True" ItemName="CARRIERID" />
+            <L Count="1" Fixed="True" ItemName="SLOTCOUNT">
+              <U1 Count="1" Fixed="True" ItemName="SLOTID">1</U1>
+            </L>
+          </L>
+        </L>
+        <L Count="3" Fixed="True" ItemName="PRRECIPESPEC">
+          <U1 Count="1" Fixed="True" ItemName="PRRECIPEMETHOD">1</U1>
+          <A Count="0" Fixed="True" ItemName="RCPSPEC" />
+          <L Count="1" Fixed="True" ItemName="RCPPARCOUNT">
+            <L Count="2" Fixed="True" ItemName="">
+              <A Count="0" Fixed="True" ItemName="RCPPARNM" />
+              <A Count="0" Fixed="True" ItemName="RCPPARVAL" />
+            </L>
+          </L>
+        </L>
+        <BOOLEAN Count="1" Fixed="True" ItemName="PRPROCESSSTART">true</BOOLEAN>
+      </L>
+    </DataItem>
+  </S16F11>
+  <S16F12>
+    <Header>
+      <MessageName>S16F12</MessageName>
+      <Description PairName="S16F11">PRJobCreateEnh Acknowledge</Description>
+      <Stream>16</Stream>
+      <Function>12</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="PRJOBID" />
+        <L Count="2" Fixed="True" ItemName="">
+          <BOOLEAN Count="1" Fixed="True" ItemName="ACKA">true</BOOLEAN>
+          <L Count="1" Fixed="True" ItemName="ERRORCOUNT">
+            <L Count="2" Fixed="True" ItemName="">
+              <U2 Count="1" Fixed="True" ItemName="ERRCODE">0</U2>
+              <A Count="0" Fixed="True" ItemName="ERRTEXT" />
+            </L>
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S16F12>
+  <S16F13>
+    <Header>
+      <MessageName>S16F13</MessageName>
+      <Description PairName="S16F13">PRJobDuplicateCreate Request</Description>
+      <Stream>16</Stream>
+      <Function>13</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="4" Fixed="True" ItemName="">
+        <U4 Count="1" Fixed="True" ItemName="DATAID">0</U4>
+        <A Count="0" Fixed="True" ItemName="PRJOBID" />
+        <L Count="1" Fixed="True" ItemName="CARRIERCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <A Count="0" Fixed="True" ItemName="CARRIERID" />
+            <L Count="1" Fixed="True" ItemName="SLOTCOUNT">
+              <U1 Count="1" Fixed="True" ItemName="SLOTID">1</U1>
+            </L>
+          </L>
+        </L>
+        <A Count="0" Fixed="True" ItemName="PRJOBIDNEW" />
+      </L>
+    </DataItem>
+  </S16F13>
+  <S16F14>
+    <Header>
+      <MessageName>S16F14</MessageName>
+      <Description PairName="S16F13">PRJobDuplicateCreate Acknowledge</Description>
+      <Stream>16</Stream>
+      <Function>14</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="PRJOBID" />
+        <L Count="2" Fixed="True" ItemName="">
+          <BOOLEAN Count="1" Fixed="True" ItemName="ACKA">true</BOOLEAN>
+          <L Count="1" Fixed="True" ItemName="ERRORCOUNT">
+            <L Count="2" Fixed="True" ItemName="">
+              <U2 Count="1" Fixed="True" ItemName="ERRCODE">0</U2>
+              <A Count="0" Fixed="True" ItemName="ERRTEXT" />
+            </L>
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S16F14>
+  <S16F15>
+    <Header>
+      <MessageName>S16F15</MessageName>
+      <Description PairName="S16F15">PRJobMultiCreate Request</Description>
+      <Stream>16</Stream>
+      <Function>15</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <U4 Count="1" Fixed="True" ItemName="DATAID">0</U4>
+        <L Count="1" Fixed="True" ItemName="PRJOBCOUNT">
+          <L Count="6" Fixed="True" ItemName="">
+            <A Count="0" Fixed="True" ItemName="PRJOBID" />
+            <B Count="1" Fixed="True" ItemName="MF">13</B>
+            <L Count="1" Fixed="True" ItemName="CARRIERCOUNT">
+              <L Count="2" Fixed="True" ItemName="">
+                <A Count="0" Fixed="True" ItemName="CARRIERID" />
+                <L Count="1" Fixed="True" ItemName="SLOTCOUNT">
+                  <U1 Count="1" Fixed="True" ItemName="SLOTID">1</U1>
+                </L>
+              </L>
+            </L>
+            <L Count="3" Fixed="True" ItemName="PRRECIPESPEC">
+              <U1 Count="1" Fixed="True" ItemName="PRRECIPEMETHOD">1</U1>
+              <A Count="0" Fixed="True" ItemName="RCPSPEC" />
+              <L Count="1" Fixed="True" ItemName="RCPPARCOUNT">
+                <L Count="2" Fixed="True" ItemName="">
+                  <A Count="0" Fixed="True" ItemName="RCPPARNM" />
+                  <A Count="0" Fixed="True" ItemName="RCPPARVAL" />
+                </L>
+              </L>
+            </L>
+            <BOOLEAN Count="1" Fixed="True" ItemName="PRPROCESSSTART">true</BOOLEAN>
+            <L Count="0" Fixed="True" ItemName="PRPAUSEEVENT" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S16F15>
+  <S16F16>
+    <Header>
+      <MessageName>S16F16</MessageName>
+      <Description PairName="S16F15">PRJobMultiCreate Acknowledge</Description>
+      <Stream>16</Stream>
+      <Function>16</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <L Count="1" Fixed="True" ItemName="PRJOBCOUNT">
+          <A Count="0" Fixed="True" ItemName="PRJOBID" />
+        </L>
+        <L Count="2" Fixed="True" ItemName="">
+          <BOOLEAN Count="1" Fixed="True" ItemName="ACKA">true</BOOLEAN>
+          <L Count="1" Fixed="True" ItemName="ERRORCOUNT">
+            <L Count="2" Fixed="True" ItemName="">
+              <U2 Count="1" Fixed="True" ItemName="ERRCODE">0</U2>
+              <A Count="0" Fixed="True" ItemName="ERRTEXT" />
+            </L>
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S16F16>
+  <S16F17>
+    <Header>
+      <MessageName>S16F17</MessageName>
+      <Description PairName="S16F17">PRJobDequeue Request</Description>
+      <Stream>16</Stream>
+      <Function>17</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="1" Fixed="True" ItemName="PRJOBCOUNT">
+        <A Count="0" Fixed="True" ItemName="PRJOBID" />
+      </L>
+    </DataItem>
+  </S16F17>
+  <S16F18>
+    <Header>
+      <MessageName>S16F18</MessageName>
+      <Description PairName="S16F17">PRJobDequeue Acknowledge</Description>
+      <Stream>16</Stream>
+      <Function>18</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <L Count="1" Fixed="True" ItemName="PRJOBCOUNT">
+          <A Count="0" Fixed="True" ItemName="PRJOBID" />
+        </L>
+        <L Count="2" Fixed="True" ItemName="">
+          <BOOLEAN Count="1" Fixed="True" ItemName="ACKA">true</BOOLEAN>
+          <L Count="1" Fixed="True" ItemName="ERRORCOUNT">
+            <L Count="2" Fixed="True" ItemName="">
+              <U2 Count="1" Fixed="True" ItemName="ERRCODE">0</U2>
+              <A Count="0" Fixed="True" ItemName="ERRTEXT" />
+            </L>
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S16F18>
+  <S16F19>
+    <Header>
+      <MessageName>S16F19</MessageName>
+      <Description PairName="S16F19">PRGetAllJobs Request</Description>
+      <Stream>16</Stream>
+      <Function>19</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem />
+  </S16F19>
+  <S16F20>
+    <Header>
+      <MessageName>S16F20</MessageName>
+      <Description PairName="S16F19">PRGetAllJobs Data</Description>
+      <Stream>16</Stream>
+      <Function>20</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="1" Fixed="True" ItemName="PRJOBCOUNT">
+        <L Count="2" Fixed="True" ItemName="">
+          <A Count="0" Fixed="True" ItemName="PRJOBID" />
+          <U1 Count="1" Fixed="True" ItemName="PRSTATE">0</U1>
+        </L>
+      </L>
+    </DataItem>
+  </S16F20>
+  <S16F21>
+    <Header>
+      <MessageName>S16F21</MessageName>
+      <Description PairName="S16F21">PRGetSpace Request</Description>
+      <Stream>16</Stream>
+      <Function>21</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem />
+  </S16F21>
+  <S16F22>
+    <Header>
+      <MessageName>S16F22</MessageName>
+      <Description PairName="S16F21">PRGetSpace Data</Description>
+      <Stream>16</Stream>
+      <Function>22</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <U4 Count="1" Fixed="True" ItemName="PRJOBSPACE">0</U4>
+    </DataItem>
+  </S16F22>
+  <S16F23>
+    <Header>
+      <MessageName>S16F23</MessageName>
+      <Description PairName="S16F23">PRJobSetRecipeVariable Request</Description>
+      <Stream>16</Stream>
+      <Function>23</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="PRJOBID" />
+        <L Count="1" Fixed="True" ItemName="RCPPARCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <A Count="0" Fixed="True" ItemName="RCPPARNM" />
+            <A Count="0" Fixed="True" ItemName="RCPPARVAL" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S16F23>
+  <S16F24>
+    <Header>
+      <MessageName>S16F24</MessageName>
+      <Description PairName="S16F23">PRJobSetRecipeVariable Acknowledge</Description>
+      <Stream>16</Stream>
+      <Function>24</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <BOOLEAN Count="1" Fixed="True" ItemName="ACKA">true</BOOLEAN>
+        <L Count="1" Fixed="True" ItemName="ERRORCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <U2 Count="1" Fixed="True" ItemName="ERRCODE">0</U2>
+            <A Count="0" Fixed="True" ItemName="ERRTEXT" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S16F24>
+  <S16F25>
+    <Header>
+      <MessageName>S16F25</MessageName>
+      <Description PairName="S16F25">PRJobSetStartMethod Request</Description>
+      <Stream>16</Stream>
+      <Function>25</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <L Count="1" Fixed="True" ItemName="PRJOBCOUNT">
+          <A Count="0" Fixed="True" ItemName="PRJOBID" />
+        </L>
+        <BOOLEAN Count="1" Fixed="True" ItemName="PRPROCESSSTART">true</BOOLEAN>
+      </L>
+    </DataItem>
+  </S16F25>
+  <S16F26>
+    <Header>
+      <MessageName>S16F26</MessageName>
+      <Description PairName="S16F25">PRJobSetStartMethod Acknowledge</Description>
+      <Stream>16</Stream>
+      <Function>26</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <L Count="1" Fixed="True" ItemName="PRJOBCOUNT">
+          <A Count="0" Fixed="True" ItemName="PRJOBID" />
+        </L>
+        <L Count="2" Fixed="True" ItemName="">
+          <BOOLEAN Count="1" Fixed="True" ItemName="ACKA">true</BOOLEAN>
+          <L Count="1" Fixed="True" ItemName="ERRORCOUNT">
+            <L Count="2" Fixed="True" ItemName="">
+              <U2 Count="1" Fixed="True" ItemName="ERRCODE">0</U2>
+              <A Count="0" Fixed="True" ItemName="ERRTEXT" />
+            </L>
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S16F26>
+  <S16F27>
+    <Header>
+      <MessageName>S16F27</MessageName>
+      <Description PairName="S16F27">Control Job Command Request</Description>
+      <Stream>16</Stream>
+      <Function>27</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="3" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="CTLJOBID" />
+        <U1 Count="1" Fixed="True" ItemName="CTLJOBCMD">1</U1>
+        <L Count="1" Fixed="True" ItemName="CPCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <A Count="0" Fixed="True" ItemName="CPNAME" />
+            <A Count="0" Fixed="True" ItemName="CPVAL" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S16F27>
+  <S16F28>
+    <Header>
+      <MessageName>S16F28</MessageName>
+      <Description PairName="S16F27">Control Job Command Acknowledge</Description>
+      <Stream>16</Stream>
+      <Function>28</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <BOOLEAN Count="1" Fixed="True" ItemName="ACKA">true</BOOLEAN>
+        <L Count="1" Fixed="True" ItemName="ERRORCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <U2 Count="1" Fixed="True" ItemName="ERRCODE">0</U2>
+            <A Count="0" Fixed="True" ItemName="ERRTEXT" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S16F28>
+  <S16F29>
+    <Header>
+      <MessageName>S16F29</MessageName>
+      <Description PairName="S16F29">PRSetMtrlOrder Request</Description>
+      <Stream>16</Stream>
+      <Function>29</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <U1 Count="1" Fixed="True" ItemName="PRMTRLORDER">1</U1>
+    </DataItem>
+  </S16F29>
+  <S16F30>
+    <Header>
+      <MessageName>S16F30</MessageName>
+      <Description PairName="S16F29">PRSetMtrlOrder Acknowledge</Description>
+      <Stream>16</Stream>
+      <Function>30</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <BOOLEAN Count="1" Fixed="True" ItemName="ACKA">true</BOOLEAN>
+        <L Count="1" Fixed="True" ItemName="ERRORCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <U2 Count="1" Fixed="True" ItemName="ERRCODE">0</U2>
+            <A Count="0" Fixed="True" ItemName="ERRTEXT" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S16F30>
   <S17F1>
     <Header>
       <MessageName>S17F1</MessageName>
@@ -10253,4 +11341,282 @@
       </L>
     </DataItem>
   </S17F14>
+  <S18F1>
+    <Header>
+      <MessageName>S18F1</MessageName>
+      <Description PairName="S18F1">Read Attribute Request</Description>
+      <Stream>18</Stream>
+      <Function>1</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="TARGETID" />
+        <L Count="1" Fixed="True" ItemName="ATTRCOUNT">
+          <A Count="0" Fixed="True" ItemName="ATTRID" />
+        </L>
+      </L>
+    </DataItem>
+  </S18F1>
+  <S18F2>
+    <Header>
+      <MessageName>S18F2</MessageName>
+      <Description PairName="S18F1">Read Attribute Data</Description>
+      <Stream>18</Stream>
+      <Function>2</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="3" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="TARGETID" />
+        <A Count="2" Fixed="True" ItemName="SSACK">NO</A>
+        <L Count="1" Fixed="True" ItemName="ATTRCOUNT">
+          <A Count="0" Fixed="True" ItemName="ATTRDATA" />
+        </L>
+      </L>
+    </DataItem>
+  </S18F2>
+  <S18F3>
+    <Header>
+      <MessageName>S18F3</MessageName>
+      <Description PairName="S18F3">Write Attribute Request</Description>
+      <Stream>18</Stream>
+      <Function>3</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="TARGETID" />
+        <L Count="1" Fixed="True" ItemName="ATTRCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <A Count="0" Fixed="True" ItemName="ATTRID" />
+            <A Count="0" Fixed="True" ItemName="ATTRDATA" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S18F3>
+  <S18F4>
+    <Header>
+      <MessageName>S18F4</MessageName>
+      <Description PairName="S18F3">Write Attribute Acknowledge</Description>
+      <Stream>18</Stream>
+      <Function>4</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="3" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="TARGETID" />
+        <A Count="2" Fixed="True" ItemName="SSACK">NO</A>
+        <L Count="1" Fixed="True" ItemName="STATUSCOUNT">
+          <L Count="2" Fixed="True" ItemName="">
+            <A Count="0" Fixed="True" ItemName="STATUSID" />
+            <A Count="0" Fixed="True" ItemName="STATUSDATA" />
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S18F4>
+  <S18F5>
+    <Header>
+      <MessageName>S18F5</MessageName>
+      <Description PairName="S18F5">Read Request</Description>
+      <Stream>18</Stream>
+      <Function>5</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="3" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="TARGETID" />
+        <A Count="0" Fixed="True" ItemName="DATASEG" />
+        <U4 Count="1" Fixed="True" ItemName="DATALENGTH">0</U4>
+      </L>
+    </DataItem>
+  </S18F5>
+  <S18F6>
+    <Header>
+      <MessageName>S18F6</MessageName>
+      <Description PairName="S18F5">Read Data</Description>
+      <Stream>18</Stream>
+      <Function>6</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="4" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="TARGETID" />
+        <A Count="2" Fixed="True" ItemName="SSACK">NO</A>
+        <A Count="0" Fixed="True" ItemName="DATA" />
+        <L Count="0" Fixed="True" ItemName="STATUSLIST" />
+      </L>
+    </DataItem>
+  </S18F6>
+  <S18F7>
+    <Header>
+      <MessageName>S18F7</MessageName>
+      <Description PairName="S18F7">Write Data Request</Description>
+      <Stream>18</Stream>
+      <Function>7</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="4" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="TARGETID" />
+        <A Count="0" Fixed="True" ItemName="DATASEG" />
+        <U4 Count="1" Fixed="True" ItemName="DATALENGTH">0</U4>
+        <A Count="0" Fixed="True" ItemName="DATA" />
+      </L>
+    </DataItem>
+  </S18F7>
+  <S18F8>
+    <Header>
+      <MessageName>S18F8</MessageName>
+      <Description PairName="S18F7">Write Data Acknowledge</Description>
+      <Stream>18</Stream>
+      <Function>8</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="3" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="TARGETID" />
+        <A Count="2" Fixed="True" ItemName="SSACK">NO</A>
+        <L Count="0" Fixed="True" ItemName="STATUSLIST" />
+      </L>
+    </DataItem>
+  </S18F8>
+  <S18F9>
+    <Header>
+      <MessageName>S18F9</MessageName>
+      <Description PairName="S18F9">Read ID Request</Description>
+      <Stream>18</Stream>
+      <Function>9</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <A Count="0" Fixed="True" ItemName="TARGETID" />
+    </DataItem>
+  </S18F9>
+  <S18F10>
+    <Header>
+      <MessageName>S18F10</MessageName>
+      <Description PairName="S18F9">Read ID Data</Description>
+      <Stream>18</Stream>
+      <Function>10</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="4" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="TARGETID" />
+        <A Count="2" Fixed="True" ItemName="SSACK">NO</A>
+        <A Count="0" Fixed="True" ItemName="MID" />
+        <L Count="0" Fixed="True" ItemName="STATUSLIST" />
+      </L>
+    </DataItem>
+  </S18F10>
+  <S18F11>
+    <Header>
+      <MessageName>S18F11</MessageName>
+      <Description PairName="S18F11">Write ID Request</Description>
+      <Stream>18</Stream>
+      <Function>11</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="2" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="TARGETID" />
+        <A Count="0" Fixed="True" ItemName="MID" />
+      </L>
+    </DataItem>
+  </S18F11>
+  <S18F12>
+    <Header>
+      <MessageName>S18F12</MessageName>
+      <Description PairName="S18F11">Write ID Acknowledge</Description>
+      <Stream>18</Stream>
+      <Function>12</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="3" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="TARGETID" />
+        <A Count="2" Fixed="True" ItemName="SSACK">NO</A>
+        <L Count="0" Fixed="True" ItemName="STATUSLIST" />
+      </L>
+    </DataItem>
+  </S18F12>
+  <S18F13>
+    <Header>
+      <MessageName>S18F13</MessageName>
+      <Description PairName="S18F13">Subsystem Command</Description>
+      <Stream>18</Stream>
+      <Function>13</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="3" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="TARGETID" />
+        <A Count="0" Fixed="True" ItemName="SSCMD" />
+        <L Count="1" Fixed="True" ItemName="CPCOUNT">
+          <A Count="0" Fixed="True" ItemName="CPVAL" />
+        </L>
+      </L>
+    </DataItem>
+  </S18F13>
+  <S18F14>
+    <Header>
+      <MessageName>S18F14</MessageName>
+      <Description PairName="S18F13">Subsystem Command Acknowledge</Description>
+      <Stream>18</Stream>
+      <Function>14</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L Count="3" Fixed="True" ItemName="">
+        <A Count="0" Fixed="True" ItemName="TARGETID" />
+        <A Count="2" Fixed="True" ItemName="SSACK">NO</A>
+        <L Count="0" Fixed="True" ItemName="STATUSLIST" />
+      </L>
+    </DataItem>
+  </S18F14>
 </SECSMessage>

@@ -12,6 +12,8 @@ import {
   isHostToEquip,
   type MsgTreeNode,
 } from "../utils/messageTree";
+import { sxFy } from "../types/session";
+import { messageTitle } from "../utils/messageTree";
 
 const { t } = useI18n();
 
@@ -42,19 +44,6 @@ const treeData = computed(() => {
   return filterTree(all, filter.value);
 });
 
-const defaultExpanded = ref<string[]>([]);
-
-watch(
-  () => props.messages.length,
-  () => {
-    // Expand nothing by default when huge catalog (default.SMD 600+)
-    if (props.messages.length <= 40) {
-      defaultExpanded.value = treeData.value.map((n) => n.id);
-    }
-  },
-  { immediate: true },
-);
-
 watch(
   () => props.selectedId,
   async (id) => {
@@ -69,14 +58,13 @@ const menu = ref({
   x: 0,
   y: 0,
   message: null as PrefabMessage | null,
-  groupKey: null as string | null,
 });
 
 function hideMenu() {
   menu.value.visible = false;
 }
 
-function showMenu(e: MouseEvent, msg: PrefabMessage | null, groupKey?: string) {
+function showMenu(e: MouseEvent, msg: PrefabMessage) {
   e.preventDefault();
   e.stopPropagation();
   menu.value = {
@@ -84,21 +72,13 @@ function showMenu(e: MouseEvent, msg: PrefabMessage | null, groupKey?: string) {
     x: e.clientX,
     y: e.clientY,
     message: msg,
-    groupKey: groupKey ?? null,
   };
 }
 
 function onTreeContext(e: Event, data: MsgTreeNode) {
-  const me = e as MouseEvent;
-  if (data.kind === "message" && data.message) {
-    showMenu(me, data.message);
-    emit("select", data.message.id);
-  } else if (data.kind === "body" && data.message) {
-    showMenu(me, data.message);
-    emit("select", data.message.id);
-  } else if (data.kind === "group") {
-    showMenu(me, data.message ?? null, data.groupKey);
-  }
+  if (!data.message) return;
+  showMenu(e as MouseEvent, data.message);
+  emit("select", data.message.id);
 }
 
 function onNodeClick(data: MsgTreeNode) {
@@ -197,7 +177,6 @@ function arrowClass(m: PrefabMessage) {
         :props="{ label: 'label', children: 'children' }"
         highlight-current
         :expand-on-click-node="false"
-        :default-expanded-keys="defaultExpanded"
         @node-click="onNodeClick"
         @node-contextmenu="onTreeContext"
       >
@@ -208,16 +187,22 @@ function arrowClass(m: PrefabMessage) {
             @dblclick.stop="onNodeDblClick(data)"
             @contextmenu="onTreeContext($event, data)"
           >
-            <template v-if="data.kind === 'group'">
-              <span class="g-icon">▣</span>
-              <span class="g-label">{{ data.label }}</span>
-            </template>
-            <template v-else-if="data.kind === 'message' && data.message">
-              <span class="arr" :class="arrowClass(data.message)">
+            <template v-if="data.kind === 'message' && data.message">
+              <span
+                class="arr"
+                :class="arrowClass(data.message)"
+                role="img"
+                :title="data.message.direction"
+                :aria-label="data.message.direction"
+              >
                 {{ isHostToEquip(data.message.direction) ? "→" : "←" }}
               </span>
-              <span v-if="data.message.autoReply" class="ar-dot" :title="t('prop.autoReply')" />
-              <span class="m-label">{{ data.label }}</span>
+              <span class="m-sf">{{ sxFy(data.message) }}</span>
+              <span class="m-label" :title="data.label">
+                {{ messageTitle(data.message) === sxFy(data.message) ? "" : messageTitle(data.message) }}
+              </span>
+              <span v-if="data.message.autoReply" class="ar-tag" :title="t('prop.autoReply')">AR</span>
+              <span v-if="data.message.wait" class="w-tag" :title="t('prop.wait')">W</span>
             </template>
             <template v-else>
               <span class="body-label">{{ data.label }}</span>
@@ -309,15 +294,13 @@ function arrowClass(m: PrefabMessage) {
 }
 
 .title {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 
 .count {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -335,19 +318,19 @@ function arrowClass(m: PrefabMessage) {
   text-align: center;
   padding: 5px 8px;
   font-size: 12px;
-  border-radius: 4px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--btn-border);
   background: var(--btn-bg);
   color: var(--text);
   cursor: pointer;
 }
 
 .file-btn:hover {
-  border-color: var(--muted);
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
 }
 
 .source {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -388,19 +371,6 @@ function arrowClass(m: PrefabMessage) {
   line-height: 1.35;
 }
 
-.g-icon {
-  color: var(--sf-color);
-  font-size: 10px;
-  flex-shrink: 0;
-}
-
-.g-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 500;
-}
-
 .arr {
   flex-shrink: 0;
   width: 16px;
@@ -408,7 +378,6 @@ function arrowClass(m: PrefabMessage) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 3px;
   font-size: 12px;
   font-weight: 700;
 }
@@ -423,16 +392,15 @@ function arrowClass(m: PrefabMessage) {
   background: var(--arr-e2h-bg);
 }
 
-.ar-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ar-dot);
+.m-sf {
   flex-shrink: 0;
-  box-shadow: 0 0 6px color-mix(in srgb, var(--ar-dot) 55%, transparent);
+  font-family: var(--font-mono);
+  font-weight: 600;
 }
 
 .m-label {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -440,11 +408,11 @@ function arrowClass(m: PrefabMessage) {
 
 .body-label {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
 }
 
 .empty {
@@ -467,7 +435,6 @@ function arrowClass(m: PrefabMessage) {
   list-style: none;
   background: var(--ctx-bg);
   border: 1px solid var(--ctx-border);
-  border-radius: 6px;
   box-shadow: var(--shadow);
   font-size: 12px;
   color: var(--ctx-text);

@@ -254,9 +254,9 @@ const smlPreview = computed(() => bodyTreeToSml(roots.value));
 }
 .dlg-sub {
   margin-top: 4px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted, #8b919a);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
 }
 .toolbar {
   display: flex;
@@ -273,7 +273,6 @@ const smlPreview = computed(() => bodyTreeToSml(roots.value));
 }
 .tree-pane {
   border: 1px solid var(--border);
-  border-radius: 6px;
   overflow: auto;
   background: var(--tree-bg);
   padding: 6px 0;
@@ -291,7 +290,7 @@ const smlPreview = computed(() => bodyTreeToSml(roots.value));
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   min-width: 0;
 }
 .tree-label .ty {
@@ -309,7 +308,6 @@ const smlPreview = computed(() => bodyTreeToSml(roots.value));
 }
 .edit-pane {
   border: 1px solid var(--border);
-  border-radius: 6px;
   padding: 10px;
   display: flex;
   flex-direction: column;
@@ -321,7 +319,7 @@ const smlPreview = computed(() => bodyTreeToSml(roots.value));
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 .list-hint {
@@ -329,11 +327,11 @@ const smlPreview = computed(() => bodyTreeToSml(roots.value));
   color: var(--muted);
 }
 .preview-label {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 .preview {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--sf-color);
   word-break: break-all;
 }
@@ -346,18 +344,17 @@ const smlPreview = computed(() => bodyTreeToSml(roots.value));
 .sml-box {
   margin-top: 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
   padding: 8px;
   background: var(--code-bg);
 }
 .sml-title {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   margin-bottom: 4px;
 }
 .sml-box pre {
   margin: 0;
-  font-size: 11px;
+  font-size: 12px;
   white-space: pre-wrap;
   word-break: break-all;
   color: var(--pre-color);

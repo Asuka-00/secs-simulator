@@ -1,21 +1,17 @@
 /**
- * Build the message catalog tree (pair/variant groups + body preview).
- * 构建消息目录树（配对/变体分组 + 正文预览）。
+ * Build the message catalog list (one row per message + body preview).
+ * 构建消息目录列表（每条消息一行 + 正文预览）。
  */
 import type { BodyItem, PrefabMessage } from "../types/session";
 import { sxFy } from "../types/session";
 import { bodyItemLabel, ensureBodyTree } from "./secsBody";
 
-export type TreeNodeKind = "group" | "message" | "body";
+export type TreeNodeKind = "message" | "body";
 
 export interface MsgTreeNode {
   id: string;
   kind: TreeNodeKind;
   label: string;
-  /** Group key e.g. S2F5 */
-  groupKey?: string;
-  stream?: number;
-  function?: number;
   message?: PrefabMessage;
   children?: MsgTreeNode[];
 }
@@ -96,60 +92,28 @@ function bodyItemToTreeNode(m: PrefabMessage, item: BodyItem, idx: number): MsgT
   };
 }
 
+/** "S1F1 Are You There Request"; direction / W / AR are shown as marks, not text. */
 export function messageLeafLabel(m: PrefabMessage): string {
-  const w = m.wait ? " W" : "";
-  const r = m.autoReply ? " <R>" : "";
+  const sx = sxFy(m);
   const title = messageTitle(m);
-  return `${sxFy(m)}: ${title}${w}${r} ${m.direction}`;
+  return title === sx ? sx : `${sx} ${title}`;
 }
 
+/** Flat list; primary / secondary of a pair stay adjacent. */
 export function buildMessageTree(messages: PrefabMessage[]): MsgTreeNode[] {
-  const map = new Map<string, PrefabMessage[]>();
-  for (const m of messages) {
-    const key = pairKey(m);
-    const list = map.get(key);
-    if (list) list.push(m);
-    else map.set(key, [m]);
-  }
-
-  const keys = [...map.keys()].sort(comparePair);
-  return keys.map((key) => {
-    const msgs = (map.get(key) ?? []).slice().sort(compareMsg);
-    const primary =
-      msgs.find((m) => m.function % 2 === 1) ??
-      msgs.find((m) => m.wait) ??
-      msgs[0];
-    const stream = primary?.stream ?? 0;
-    const fn = primary?.function ?? 0;
-    // e.g. "S6F11 - CARRIER_ID_ERROR" (match classic SMD library UI)
-    const sx = primary ? sxFy(primary) : key.split("::")[0] ?? key;
-    const title = primary ? messageTitle(primary) : key;
-    const groupLabel = title && title !== sx ? `${sx} - ${title}` : sx;
-
-    const children: MsgTreeNode[] = msgs.map((m) => {
+  return messages
+    .slice()
+    .sort((a, b) => comparePair(pairKey(a), pairKey(b)) || compareMsg(a, b))
+    .map((m) => {
       const bodyKids = bodyPreviewNodes(m);
       return {
         id: m.id,
         kind: "message" as const,
         label: messageLeafLabel(m),
-        stream: m.stream,
-        function: m.function,
         message: m,
         children: bodyKids.length ? bodyKids : undefined,
       };
     });
-
-    return {
-      id: `g:${key}`,
-      kind: "group" as const,
-      label: groupLabel,
-      groupKey: key,
-      stream,
-      function: fn,
-      message: primary,
-      children,
-    };
-  });
 }
 
 export function filterTree(nodes: MsgTreeNode[], q: string): MsgTreeNode[] {

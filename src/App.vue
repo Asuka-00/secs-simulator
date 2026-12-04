@@ -102,6 +102,16 @@ async function runUpdateCheck(silent: boolean) {
   }
 }
 
+function showAbout() {
+  void ElMessageBox.alert(
+    t("app.aboutBody", { version: appVersion.value || "-" }),
+    t("app.aboutTitle"),
+    { confirmButtonText: t("errors.confirm") },
+  ).catch(() => {
+    /* dismissed / 弹窗已关闭 */
+  });
+}
+
 const localeModel = computed({
   get: () => locale.value as AppLocale,
   set: (v: AppLocale) => setAppLocale(v),
@@ -272,6 +282,7 @@ async function onPersist() {
     <div class="app-shell">
       <header class="app-header">
         <div class="brand">
+          <img class="brand-logo" src="/logo.svg" alt="" />
           <span class="brand-title">{{ t("app.title") }}</span>
           <span class="brand-sub">{{ t("app.subtitle") }}</span>
         </div>
@@ -301,6 +312,9 @@ async function onPersist() {
             @click="runUpdateCheck(false)"
           >
             {{ t("app.checkUpdate") }}
+          </el-button>
+          <el-button size="small" @click="showAbout">
+            {{ t("app.about") }}
           </el-button>
           <el-tag v-if="appVersion" size="small" effect="plain">v{{ appVersion }}</el-tag>
         </div>
@@ -384,7 +398,8 @@ async function onPersist() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 14px;
+  height: 48px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--border);
   background: var(--header-bg);
   flex-shrink: 0;
@@ -392,8 +407,13 @@ async function onPersist() {
 
 .brand {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
+}
+
+.brand-logo {
+  width: 28px;
+  height: 28px;
 }
 
 .brand-title {
@@ -403,7 +423,7 @@ async function onPersist() {
 
 .brand-sub {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .header-meta {
@@ -441,10 +461,8 @@ async function onPersist() {
   justify-content: space-between;
   padding: 8px 10px;
   border-bottom: 1px solid var(--border);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--muted);
 }
 
@@ -456,7 +474,7 @@ async function onPersist() {
 .session-list {
   flex: 1;
   overflow: auto;
-  padding: 6px;
+  padding: 0;
 }
 
 .session-item {
@@ -465,10 +483,9 @@ async function onPersist() {
   grid-template-columns: 10px 1fr auto auto;
   align-items: center;
   gap: 6px;
-  padding: 8px;
-  margin-bottom: 4px;
-  border: 1px solid transparent;
-  border-radius: 6px;
+  padding: 12px;
+  border: none;
+  border-bottom: 1px solid var(--border);
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -482,7 +499,7 @@ async function onPersist() {
 
 .session-item.active {
   background: var(--surface-active);
-  border-color: var(--surface-active-border);
+  box-shadow: inset 3px 0 0 var(--el-color-primary);
 }
 
 .dot {
@@ -494,7 +511,6 @@ async function onPersist() {
 
 .dot.on {
   background: var(--ar-dot);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--ar-dot) 55%, transparent);
 }
 
 .dot.wait {
@@ -510,7 +526,7 @@ async function onPersist() {
 
 .state {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .rm {

@@ -371,21 +371,22 @@ function onSaveConfig(config: SessionConfig) {
   border: none;
   background: transparent;
   color: var(--muted);
-  padding: 6px 14px;
+  padding: 10px 20px;
   font: inherit;
-  font-size: 12px;
+  font-size: 14px;
   cursor: pointer;
   border-bottom: 2px solid transparent;
 }
 
 .tab-bar button.on {
   color: var(--text);
-  border-bottom-color: var(--arr-h2e-fg);
+  font-weight: 600;
+  border-bottom-color: var(--el-color-primary);
 }
 
 .workspace {
   display: grid;
-  grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+  grid-template-columns: minmax(260px, 32%) minmax(0, 1fr);
   min-height: 0;
   overflow: hidden;
 }
@@ -406,6 +407,7 @@ function onSaveConfig(config: SessionConfig) {
 
 .selection-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
@@ -426,7 +428,6 @@ function onSaveConfig(config: SessionConfig) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 3px;
   font-weight: 700;
   flex-shrink: 0;
 }
@@ -443,36 +444,23 @@ function onSaveConfig(config: SessionConfig) {
 
 .sel-label {
   flex: 1;
-  min-width: 0;
+  min-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
-  font-family: ui-monospace, monospace;
-}
-
-.ar-tag,
-.w-tag {
-  font-size: 10px;
-  padding: 1px 6px;
-  border-radius: 3px;
-  flex-shrink: 0;
-}
-
-.ar-tag {
-  background: var(--status-ok-bg);
-  color: var(--status-ok-fg);
-}
-
-.w-tag {
-  background: var(--w-badge-bg);
-  color: var(--w-badge-fg);
+  font-family: var(--font-mono);
 }
 
 .sel-actions {
   display: flex;
   gap: 6px;
   flex-shrink: 0;
+  margin-left: auto;
+}
+
+.sel-actions .el-button + .el-button {
+  margin-left: 0;
 }
 
 .log-col {

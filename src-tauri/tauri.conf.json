@@ -34,6 +34,8 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "Kairo",
+    "copyright": "© 2026 Kairo",
     "createUpdaterArtifacts": true,
     "targets": "all",
     "icon": [

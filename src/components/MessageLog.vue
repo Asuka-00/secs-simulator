@@ -3,7 +3,7 @@
  * Transaction log list + detail pane.
  * 事务日志列表与详情面板。
  */
-import { computed, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { LogEntry } from "../types/session";
 
@@ -34,6 +34,21 @@ const filtered = computed(() => {
 const selected = computed(
   () => props.entries.find((e) => e.id === selectedId.value) ?? null,
 );
+
+const rows = ref<HTMLElement | null>(null);
+let follow = true;
+
+function onScroll() {
+  const el = rows.value;
+  if (el) follow = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+}
+
+function scrollToLatest() {
+  if (follow && rows.value) rows.value.scrollTop = rows.value.scrollHeight;
+}
+
+watch(() => filtered.value[filtered.value.length - 1]?.id, scrollToLatest, { flush: "post" });
+onMounted(scrollToLatest);
 
 function time(ms: number) {
   const d = new Date(ms);
@@ -91,7 +106,7 @@ async function copy(text: string) {
     </header>
 
     <div class="log-body" :class="{ 'has-detail': !!selected }">
-      <div class="rows">
+      <div ref="rows" class="rows" @scroll="onScroll">
         <button
           v-for="e in filtered"
           :key="e.id"
@@ -164,13 +179,11 @@ async function copy(text: string) {
 .title {
   font-size: 12px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--muted);
 }
 
 .count {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   margin-right: auto;
 }
@@ -189,13 +202,15 @@ async function copy(text: string) {
 
 .rows {
   overflow: auto;
-  font-size: 11px;
+  font-family: var(--font-mono);
+  letter-spacing: 0;
+  font-size: 12px;
 }
 
 .row {
   width: 100%;
   display: grid;
-  grid-template-columns: 96px 36px 1fr;
+  grid-template-columns: 100px 36px 1fr;
   gap: 8px;
   padding: 3px 10px;
   border: none;
@@ -257,14 +272,12 @@ async function copy(text: string) {
 
 .w-badge {
   flex-shrink: 0;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1;
   padding: 2px 5px;
-  border-radius: 3px;
   background: var(--w-badge-bg);
   color: var(--w-badge-fg);
-  letter-spacing: 0.02em;
 }
 
 .detail-actions {
@@ -278,7 +291,7 @@ async function copy(text: string) {
   margin: 0 0 8px;
   white-space: pre-wrap;
   word-break: break-all;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--pre-color);
 }
 

@@ -1,106 +1,152 @@
 /**
- * Global theme tokens (light default on :root, dark under html.dark).
- * 全局主题变量（:root 为亮色默认，html.dark 为暗色）。
+ * Global theme tokens, Carbon style: white / Gray 100, square corners, one blue accent.
+ * 全局主题变量（Carbon 风格：:root 为亮色，html.dark 为 Gray 100 暗色）。
  */
 
 :root,
 html.light {
   color-scheme: light;
-  --bg: #f0f2f5;
+  --bg: #ffffff;
   --panel: #ffffff;
   --header-bg: #ffffff;
-  --border: #e2e5eb;
-  --border-strong: #c9ced6;
-  --text: #1f2328;
-  --muted: #656d76;
+  --border: #e0e0e0;
+  --border-strong: #8c8c8c;
+  --text: #161616;
+  --muted: #525252;
+  --link: #0f62fe;
   --surface: #ffffff;
-  --surface-2: #f6f8fa;
-  --surface-hover: #eef1f6;
-  --surface-active: #e6f4ea;
-  --surface-active-border: #b7e0c4;
-  --input-bg: #ffffff;
-  --code-bg: #f6f8fa;
-  --tree-bg: #fafbfc;
-  --btn-bg: #f6f8fa;
-  --btn-border: #d0d7de;
-  --arr-h2e-fg: #2563eb;
-  --arr-h2e-bg: #dbeafe;
-  --arr-e2h-fg: #d97706;
-  --arr-e2h-bg: #fef3c7;
-  --ar-dot: #16a34a;
-  --w-badge-bg: #fef3c7;
-  --w-badge-fg: #b45309;
-  --status-ok-bg: #dcfce7;
-  --status-ok-fg: #15803d;
-  --status-wait-bg: #fef3c7;
-  --status-wait-fg: #b45309;
-  --status-off-bg: #e5e7eb;
-  --status-off-fg: #6b7280;
-  --danger: #dc2626;
+  --surface-2: #f4f4f4;
+  --surface-hover: #e8e8e8;
+  --surface-active: #e0e0e0;
+  --input-bg: #f4f4f4;
+  --code-bg: #f4f4f4;
+  --tree-bg: #ffffff;
+  --btn-bg: #f4f4f4;
+  --btn-border: #e0e0e0;
+  --arr-h2e-fg: #0043ce;
+  --arr-h2e-bg: #d0e2ff;
+  --arr-e2h-fg: #684e00;
+  --arr-e2h-bg: #fcf4d6;
+  --ar-dot: #24a148;
+  --w-badge-bg: #fcf4d6;
+  --w-badge-fg: #684e00;
+  --status-ok-bg: #a7f0ba;
+  --status-ok-fg: #0e6027;
+  --status-wait-bg: #fcf4d6;
+  --status-wait-fg: #684e00;
+  --status-off-bg: #e0e0e0;
+  --status-off-fg: #525252;
+  --danger: #da1e28;
   --ctx-bg: #ffffff;
-  --ctx-border: #d0d7de;
-  --ctx-hover: #f0f2f5;
-  --ctx-text: #1f2328;
-  --log-row-border: #eef0f3;
-  --sf-color: #1d4ed8;
-  --list-ty-color: #15803d;
-  --sys-color: #7c3aed;
-  --pre-color: #374151;
-  --pre-hex-color: #6b7280;
-  --shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  --ctx-border: #e0e0e0;
+  --ctx-hover: #e8e8e8;
+  --ctx-text: #161616;
+  --log-row-border: #e0e0e0;
+  --sf-color: #0043ce;
+  --list-ty-color: #0e6027;
+  --sys-color: #525252;
+  --pre-color: #161616;
+  --pre-hex-color: #525252;
+  --shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
 }
 
 html.dark {
   color-scheme: dark;
-  --bg: #14161a;
-  --panel: #181a1f;
-  --header-bg: #101217;
-  --border: #2a2d34;
-  --border-strong: #3a3f4a;
-  --text: #e8eaed;
-  --muted: #8b919a;
-  --surface: #1a1c22;
-  --surface-2: #12141a;
-  --surface-hover: #1f2329;
-  --surface-active: #1a2a22;
-  --surface-active-border: #2f5a40;
-  --input-bg: #12141a;
-  --code-bg: #12141a;
-  --tree-bg: #12141a;
-  --btn-bg: #1f2329;
-  --btn-border: #3a3f4a;
-  --arr-h2e-fg: #3b82f6;
-  --arr-h2e-bg: #1e3a5f;
-  --arr-e2h-fg: #f59e0b;
-  --arr-e2h-bg: #3a2f12;
-  --ar-dot: #22c55e;
-  --w-badge-bg: #3a2f12;
-  --w-badge-fg: #fbbf24;
-  --status-ok-bg: #14301f;
-  --status-ok-fg: #4ade80;
-  --status-wait-bg: #3a2f12;
-  --status-wait-fg: #fbbf24;
-  --status-off-bg: #2a2c31;
-  --status-off-fg: #8b919a;
-  --danger: #ef4444;
-  --ctx-bg: #1e2128;
-  --ctx-border: #3a3f4a;
-  --ctx-hover: #2a3340;
-  --ctx-text: #e8eaed;
-  --log-row-border: #22242a;
-  --sf-color: #93c5fd;
-  --list-ty-color: #4ade80;
-  --sys-color: #a78bfa;
-  --pre-color: #d1d5db;
-  --pre-hex-color: #9ca3af;
-  --shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --bg: #161616;
+  --panel: #161616;
+  --header-bg: #161616;
+  --border: #393939;
+  --border-strong: #6f6f6f;
+  --text: #f4f4f4;
+  --muted: #c6c6c6;
+  --link: #78a9ff;
+  --surface: #262626;
+  --surface-2: #262626;
+  --surface-hover: #333333;
+  --surface-active: #393939;
+  --input-bg: #262626;
+  --code-bg: #262626;
+  --tree-bg: #161616;
+  --btn-bg: #262626;
+  --btn-border: #525252;
+  --arr-h2e-fg: #a6c8ff;
+  --arr-h2e-bg: #002d9c;
+  --arr-e2h-fg: #f1c21b;
+  --arr-e2h-bg: #3a3000;
+  --ar-dot: #42be65;
+  --w-badge-bg: #3a3000;
+  --w-badge-fg: #f1c21b;
+  --status-ok-bg: #044317;
+  --status-ok-fg: #6fdc8c;
+  --status-wait-bg: #3a3000;
+  --status-wait-fg: #f1c21b;
+  --status-off-bg: #393939;
+  --status-off-fg: #c6c6c6;
+  --danger: #ff8389;
+  --ctx-bg: #262626;
+  --ctx-border: #393939;
+  --ctx-hover: #393939;
+  --ctx-text: #f4f4f4;
+  --log-row-border: #262626;
+  --sf-color: #78a9ff;
+  --list-ty-color: #6fdc8c;
+  --sys-color: #c6c6c6;
+  --pre-color: #f4f4f4;
+  --pre-hex-color: #c6c6c6;
+  --shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+/* Element Plus theme variables / Element Plus 主题变量 */
+:root,
+html.light,
+html.dark {
+  --font-sans: "IBM Plex Sans", "Helvetica Neue", Arial, "PingFang SC",
+    "Microsoft YaHei", sans-serif;
+  --font-mono: "IBM Plex Mono", Menlo, Consolas, "PingFang SC",
+    "Microsoft YaHei", monospace;
+
+  --el-font-family: var(--font-sans);
+  --el-border-radius-base: 0px;
+  --el-border-radius-small: 0px;
+  --el-border-radius-round: 0px;
+  --el-box-shadow: var(--shadow);
+  --el-box-shadow-light: var(--shadow);
+
+  --el-color-primary: #0f62fe;
+  --el-color-primary-light-3: #0050e6;
+  --el-color-primary-light-5: color-mix(in srgb, #0f62fe 50%, var(--panel));
+  --el-color-primary-light-7: color-mix(in srgb, #0f62fe 30%, var(--panel));
+  --el-color-primary-light-8: color-mix(in srgb, #0f62fe 20%, var(--panel));
+  --el-color-primary-light-9: color-mix(in srgb, #0f62fe 10%, var(--panel));
+  --el-color-primary-dark-2: #002d9c;
+  --el-color-danger: #da1e28;
+  --el-color-danger-light-3: #b81921;
+  --el-color-danger-light-5: color-mix(in srgb, #da1e28 50%, var(--panel));
+  --el-color-danger-light-7: color-mix(in srgb, #da1e28 30%, var(--panel));
+  --el-color-danger-light-8: color-mix(in srgb, #da1e28 20%, var(--panel));
+  --el-color-danger-light-9: color-mix(in srgb, #da1e28 10%, var(--panel));
+  --el-color-danger-dark-2: #750e13;
+  --el-color-error: #da1e28;
+  --el-color-success: #24a148;
+  --el-color-warning: #f1c21b;
+
+  --el-bg-color: var(--panel);
+  --el-bg-color-overlay: var(--ctx-bg);
+  --el-text-color-primary: var(--text);
+  --el-text-color-regular: var(--text);
+  --el-text-color-secondary: var(--muted);
+  --el-border-color: var(--border);
+  --el-border-color-light: var(--border);
+  --el-border-color-lighter: var(--border);
+  --el-fill-color-blank: var(--panel);
+  --el-fill-color-light: var(--surface-hover);
 }
 
 html {
-  font-family: "SF Mono", "Menlo", "Monaco", "Consolas", "Liberation Mono",
-    "Courier New", ui-monospace, monospace;
-  font-size: 13px;
+  font-family: var(--font-sans);
+  font-size: 14px;
   line-height: 1.4;
+  letter-spacing: 0.16px;
   color: var(--text);
   background-color: var(--bg);
   font-synthesis: none;
@@ -125,27 +171,87 @@ body,
   box-sizing: border-box;
 }
 
-/* Element Plus dense tool overrides / Element Plus 密集工具样式 */
-.el-button {
+code,
+pre,
+textarea,
+.el-textarea__inner {
+  font-family: var(--font-mono);
+  letter-spacing: 0;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: -2px;
+}
+
+/* Neutral buttons only; primary / danger keep their solid fill / 仅默认按钮用灰底 */
+.el-button:not(.el-button--primary, .el-button--danger) {
   --el-button-bg-color: var(--btn-bg);
   --el-button-border-color: var(--btn-border);
   --el-button-text-color: var(--text);
+  --el-button-hover-bg-color: var(--surface-hover);
+  --el-button-hover-border-color: var(--border-strong);
+  --el-button-hover-text-color: var(--text);
+  --el-button-active-bg-color: var(--surface-active);
+  --el-button-active-border-color: var(--border-strong);
+  --el-button-active-text-color: var(--text);
+  --el-button-disabled-bg-color: var(--btn-bg);
+  --el-button-disabled-border-color: var(--btn-border);
 }
 
+.el-button {
+  letter-spacing: 0.16px;
+  font-weight: 400;
+}
+
+/* Carbon field: gray fill + bottom rule, blue 2px when focused / 底线输入框 */
 .el-input__wrapper,
+.el-select__wrapper,
 .el-textarea__inner {
   background-color: var(--input-bg) !important;
-  box-shadow: 0 0 0 1px var(--border) inset !important;
+  box-shadow: 0 -1px 0 0 var(--border-strong) inset !important;
 }
 
-.el-select__wrapper {
-  background-color: var(--input-bg) !important;
-  box-shadow: 0 0 0 1px var(--border) inset !important;
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused,
+.el-textarea__inner:focus {
+  box-shadow: 0 -2px 0 0 var(--el-color-primary) inset !important;
+}
+
+.el-tag {
+  --el-tag-border-radius: 0px;
 }
 
 .el-dialog {
   --el-dialog-bg-color: var(--panel);
-  --el-dialog-title-font-size: 14px;
+  --el-dialog-title-font-size: 16px;
+  border: 1px solid var(--border);
+}
+
+/* AR / W marks (catalog rows + selection bar) / 消息标记 */
+.ar-tag,
+.w-tag {
+  font-size: 12px;
+  padding: 1px 6px;
+  flex-shrink: 0;
+}
+
+.ar-tag {
+  background: var(--status-ok-bg);
+  color: var(--status-ok-fg);
+}
+
+.w-tag {
+  background: var(--w-badge-bg);
+  color: var(--w-badge-fg);
+}
+
+.el-message-box {
+  --el-messagebox-border-radius: 0px;
+}
+
+.el-message-box__message p {
+  white-space: pre-line;
 }
 
 .el-checkbox__label,

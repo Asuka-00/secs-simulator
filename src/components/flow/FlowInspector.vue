@@ -286,7 +286,7 @@ function ancestorLabel(n: InspNode): string {
 .hint,
 .sub {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .row {
@@ -295,7 +295,7 @@ function ancestorLabel(n: InspNode): string {
 }
 
 .mono {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
 }
 
 .clause {
@@ -304,7 +304,6 @@ function ancestorLabel(n: InspNode): string {
   gap: 6px;
   padding: 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
   background: var(--surface-2);
 }
 
@@ -312,7 +311,6 @@ function ancestorLabel(n: InspNode): string {
   min-height: 72px;
   padding: 8px;
   border: 1px dashed var(--border);
-  border-radius: 6px;
   background: var(--surface-2);
 }
 </style>

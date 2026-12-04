@@ -2,7 +2,7 @@
 name = "secs-simulator"
 version = "1.1.1"
 description = "SECS/HSMS-SS dual-role simulator (Host/Equipment) powered by secs4rs"
-authors = ["secs-simulator contributors"]
+authors = ["Kairo"]
 edition = "2021"
 license = "Apache-2.0"
 
