@@ -3,7 +3,7 @@
 use tauri::AppHandle;
 
 use crate::error::AppResult;
-use crate::session::config::SessionConfig;
+use crate::session::config::{SessionConfig, DEFAULT_HSMS_PORT};
 use crate::session::templates::{builtin_templates, loopback_pair_templates, SessionTemplate};
 use crate::session::{SessionManager, SessionSummary, SharedSessionManager};
 
@@ -100,7 +100,7 @@ pub fn session_create_loopback_pair(
     manager: tauri::State<'_, SharedSessionManager>,
     port: Option<u16>,
 ) -> AppResult<Vec<SessionSummary>> {
-    let port = port.unwrap_or(5000);
+    let port = port.unwrap_or(DEFAULT_HSMS_PORT);
     let mut guard = manager.lock().map_err(lock_err)?;
     let mut out = Vec::new();
     for cfg in loopback_pair_templates(port) {

@@ -24,7 +24,7 @@ export default {
   },
   msg: {
     initFailed: "初始化失败：{error}",
-    pairCreated: "已创建 Equip + Host（:5000）",
+    pairCreated: "已创建 Equip + Host（:5001）",
     removeSession: "确定删除此会话？",
     confirm: "确认",
     configApplied: "配置已应用",
@@ -36,6 +36,12 @@ export default {
     sentReply: "{summary} → {reply}",
     sentWaiting: "已发送 {summary}，等待回复（可切换到对端手动回复）",
     imported: "已从 {file} 导入 {count} 条消息",
+  },
+  errors: {
+    portInUseTitle: "HSMS 监听端口被占用",
+    portInUseBody:
+      "无法启动被动监听。\n\n监听地址：{endpoint}\n端口 {port} 已被其他程序占用。\n\n请把本会话端口改为 {suggestedPort}，并同步修改对端配置；或者停止占用该端口的程序。",
+    confirm: "知道了",
   },
   conn: {
     name: "名称",

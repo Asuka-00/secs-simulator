@@ -1,7 +1,7 @@
 //! Per-session HSMS-SS runtime: config build, open/close, state + catalog auto-reply.
 //! 单会话 HSMS-SS 运行时：配置、打开/关闭、状态与目录自动应答。
 
-use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
+use std::net::{SocketAddr, TcpListener, ToSocketAddrs, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -16,7 +16,7 @@ use crate::catalog::{
 };
 use crate::error::{AppError, AppResult};
 use crate::flow::FlowRuntime;
-use crate::session::config::{ConnectionMode, Role, SessionConfig};
+use crate::session::config::{ConnectionMode, Role, SessionConfig, DEFAULT_HSMS_PORT};
 use crate::session::log::{LogDirection, LogEntry};
 use crate::session::SharedSessionManager;
 
@@ -225,6 +225,54 @@ fn resolve_active_addr(host: &str, port: u16) -> AppResult<SocketAddr> {
         .ok_or_else(|| AppError::Message(format!("cannot resolve {spec}")))
 }
 
+const HSMS_PORT_IN_USE_CODE: &str = "HSMS_PORT_IN_USE";
+
+fn passive_bind_conflict(addr: SocketAddr) -> AppError {
+    let example_port = if addr.port() == DEFAULT_HSMS_PORT {
+        DEFAULT_HSMS_PORT.saturating_add(1)
+    } else {
+        DEFAULT_HSMS_PORT
+    };
+    AppError::Message(format!(
+        "{HSMS_PORT_IN_USE_CODE}|address={}|port={}|suggestedPort={}; open passive failed on {addr}: port {} is already in use; choose another port (for example {example_port}) or stop the process using it",
+        addr.ip(),
+        addr.port(),
+        example_port,
+        addr.port()
+    ))
+}
+
+fn ensure_passive_bind_available(addr: SocketAddr) -> AppResult<()> {
+    TcpListener::bind(addr)
+        .map(|listener| drop(listener))
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AddrInUse {
+                passive_bind_conflict(addr)
+            } else {
+                AppError::Message(format!("open passive failed on {addr}: {e}"))
+            }
+        })
+}
+
+fn map_open_error(
+    mode: &ConnectionMode,
+    addr: SocketAddr,
+    error: impl std::fmt::Display,
+) -> AppError {
+    let detail = error.to_string();
+    let detail_lower = detail.to_ascii_lowercase();
+    let address_in_use =
+        detail_lower.contains("address already in use") || detail_lower.contains("os error 48");
+    if matches!(mode, ConnectionMode::Passive) && address_in_use {
+        return passive_bind_conflict(addr);
+    }
+    let kind = match mode {
+        ConnectionMode::Active => "active",
+        ConnectionMode::Passive => "passive",
+    };
+    AppError::Message(format!("open {kind} failed on {addr}: {detail}"))
+}
+
 /// Build secs4rs HSMS-SS config from simulator session config.
 pub fn build_hsms_config(cfg: &SessionConfig) -> AppResult<HsmsSsCommunicatorConfig> {
     let c = HsmsSsCommunicatorConfig::new();
@@ -348,6 +396,10 @@ impl SessionRuntime {
         flow_rt: Option<FlowRuntime>,
     ) -> AppResult<Self> {
         let hsms_cfg = build_hsms_config(cfg)?;
+        let sock = resolve_hsms_socket_addr(cfg)?;
+        if matches!(cfg.mode, ConnectionMode::Passive) {
+            ensure_passive_bind_available(sock)?;
+        }
         let comm = Arc::new(HsmsSsCommunicator::new_instance(hsms_cfg));
         let catalog = new_shared_catalog(catalog);
         let role = cfg.role.clone();
@@ -423,11 +475,11 @@ impl SessionRuntime {
         match cfg.mode {
             ConnectionMode::Active => {
                 comm.open_active_with_t5_retry()
-                    .map_err(|e| AppError::Message(format!("open active failed: {e}")))?;
+                    .map_err(|e| map_open_error(&cfg.mode, sock, e))?;
             }
             ConnectionMode::Passive => {
                 comm.open_passive_with_rebind()
-                    .map_err(|e| AppError::Message(format!("open passive failed: {e}")))?;
+                    .map_err(|e| map_open_error(&cfg.mode, sock, e))?;
             }
         }
 
@@ -549,6 +601,24 @@ mod tests {
         assert!(addr.ip().is_unspecified(), "passive must bind 0.0.0.0, got {addr}");
         assert!(addr.is_ipv4());
         assert_eq!(addr.port(), 5000);
+    }
+
+    #[test]
+    fn passive_bind_conflict_is_actionable() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let err = ensure_passive_bind_available(addr).unwrap_err().to_string();
+        assert!(err.contains("port"), "missing port in error: {err}");
+        assert!(
+            err.contains(&addr.port().to_string()),
+            "missing address in error: {err}"
+        );
+        assert!(
+            err.contains(HSMS_PORT_IN_USE_CODE),
+            "missing stable error code: {err}"
+        );
+        assert!(err.contains("already in use"), "missing conflict reason: {err}");
+        assert!(err.contains("suggestedPort="), "missing suggested port: {err}");
     }
 
     #[test]

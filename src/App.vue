@@ -12,7 +12,11 @@ import { getVersion } from "@tauri-apps/api/app";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useSessionStore } from "./stores/session";
 import SessionView from "./components/SessionView.vue";
-import type { SessionConfig, SessionEvent } from "./types/session";
+import {
+  DEFAULT_HSMS_PORT,
+  type SessionConfig,
+  type SessionEvent,
+} from "./types/session";
 import { setAppLocale, type AppLocale } from "./i18n";
 import {
   getAppTheme,
@@ -20,15 +24,56 @@ import {
   type AppTheme,
 } from "./theme";
 import { checkAppUpdate } from "./utils/updater";
+import { formatEndpoint, parseAppError } from "./utils/appError";
 
 const { t, locale } = useI18n();
 const store = useSessionStore();
 const appVersion = ref("");
 const updateBusy = ref(false);
 let unlistenError: UnlistenFn | null = null;
+const recentlyShownErrors = new Map<string, number>();
 
 function isUserCancel(e: unknown): boolean {
   return e === "cancel" || (typeof e === "object" && e !== null && "action" in e && (e as { action: string }).action === "cancel");
+}
+
+function showError(error: unknown, sessionId?: string) {
+  const parsed = parseAppError(error);
+  const key =
+    parsed.code === "hsmsPortInUse"
+      ? `${sessionId ?? ""}:${parsed.code}:${parsed.address}:${parsed.port}`
+      : `${sessionId ?? ""}:${parsed.raw}`;
+  const now = Date.now();
+  const previous = recentlyShownErrors.get(key);
+  if (previous !== undefined && now - previous < 1000) return;
+  recentlyShownErrors.set(key, now);
+
+  if (
+    parsed.code === "hsmsPortInUse" &&
+    parsed.address &&
+    parsed.port !== undefined &&
+    parsed.suggestedPort !== undefined
+  ) {
+    void ElMessageBox.alert(
+      t("errors.portInUseBody", {
+        endpoint: formatEndpoint(parsed.address, parsed.port),
+        port: parsed.port,
+        suggestedPort: parsed.suggestedPort,
+      }),
+      t("errors.portInUseTitle"),
+      {
+        type: "error",
+        confirmButtonText: t("errors.confirm"),
+        closeOnClickModal: false,
+      },
+    ).catch(() => {
+      /* alert dismissed / 弹窗已关闭 */
+    });
+    return;
+  }
+
+  const prefix = sessionId ? `[${sessionId.slice(0, 8)}] ` : "";
+  ElMessage.error(`${prefix}${parsed.raw}`);
 }
 
 async function runUpdateCheck(silent: boolean) {
@@ -76,7 +121,7 @@ onMounted(async () => {
     await store.startEventListen();
     unlistenError = await listen<SessionEvent>("session-event", (e) => {
       if (e.payload.type === "error" && e.payload.message) {
-        ElMessage.error(`[${e.payload.sessionId.slice(0, 8)}] ${e.payload.message}`);
+        showError(e.payload.message, e.payload.sessionId);
       } else if (e.payload.type === "send_done" && e.payload.message) {
         ElMessage.success(`[${e.payload.sessionId.slice(0, 8)}] ${e.payload.message}`);
       }
@@ -95,7 +140,7 @@ onMounted(async () => {
         name: "Equip",
         role: "equipment",
         mode: "passive",
-        port: 5000,
+        port: DEFAULT_HSMS_PORT,
         sessionId: 10,
         linktestEnabled: false,
       });
@@ -103,7 +148,7 @@ onMounted(async () => {
         name: "Host",
         role: "host",
         mode: "active",
-        port: 5000,
+        port: DEFAULT_HSMS_PORT,
         sessionId: 10,
         linktestEnabled: false,
       });
@@ -137,7 +182,7 @@ async function onAddLoopback() {
   try {
     const { invoke } = await import("@tauri-apps/api/core");
     const list = await invoke<{ id: string }[]>("session_create_loopback_pair", {
-      port: 5000,
+      port: DEFAULT_HSMS_PORT,
     });
     await store.refreshList();
     if (list[0]) await store.selectSession(list[0].id);
@@ -182,7 +227,7 @@ async function onOpen(config: SessionConfig) {
     }
     await store.openSession(store.activeSessionId);
   } catch (e) {
-    ElMessage.error(String(e));
+    showError(e, store.activeSessionId ?? undefined);
   }
 }
 

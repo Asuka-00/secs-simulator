@@ -53,7 +53,7 @@ cd src-tauri && cargo test --lib
 
 ## 快速联调
 
-1. 侧栏 **Pair** 创建 Equip(Passive) + Host(Active) 于 `:5000`（已带 `default.SMD`）
+1. 侧栏 **Pair** 创建 Equip(Passive) + Host(Active) 于 `:5001`（已带 `default.SMD`）
 2. 先 Open **Equip**，再 Open **Host**，状态变为 Selected
 3. 在 Host 选中 `S1F13` / `S1F1` 等消息点 **Send**，Equip 按 AR 自动回包
 4. 在消息列表勾选/取消 **AR** 即可控制是否自动回复

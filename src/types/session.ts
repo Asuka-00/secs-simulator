@@ -3,6 +3,8 @@
  * 与 Rust 会话 DTO 镜像（serde camelCase）。
  */
 
+export const DEFAULT_HSMS_PORT = 5001;
+
 export type Role = "host" | "equipment";
 export type ConnectionMode = "active" | "passive";
 export type ClockType = "a12" | "a16";
@@ -99,7 +101,7 @@ export function defaultSessionConfig(overrides?: Partial<SessionConfig>): Sessio
     role: "equipment",
     mode: "passive",
     ip: "127.0.0.1",
-    port: 5000,
+    port: DEFAULT_HSMS_PORT,
     sessionId: 10,
     t3: 45,
     t5: 10,
@@ -110,7 +112,7 @@ export function defaultSessionConfig(overrides?: Partial<SessionConfig>): Sessio
     linktestSeconds: 30,
     rebindIfPassive: true,
     mdln: "SECS-SIM",
-    softrev: "1.1.0",
+    softrev: "1.1.1",
     clockType: "a16",
     ...overrides,
   };

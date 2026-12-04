@@ -9,6 +9,8 @@ pub enum Role {
     Equipment,
 }
 
+pub const DEFAULT_HSMS_PORT: u16 = 5001;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum ConnectionMode {
@@ -52,7 +54,7 @@ impl Default for SessionConfig {
             role: Role::Equipment,
             mode: ConnectionMode::Passive,
             ip: "127.0.0.1".into(),
-            port: 5000,
+            port: DEFAULT_HSMS_PORT,
             session_id: 0,
             t3: 45.0,
             t5: 10.0,
@@ -63,7 +65,7 @@ impl Default for SessionConfig {
             linktest_seconds: 30.0,
             rebind_if_passive: true,
             mdln: "SECS-SIM".into(),
-            softrev: "1.1.0".into(),
+            softrev: "1.1.1".into(),
             clock_type: ClockType::A16,
         }
     }

@@ -24,7 +24,7 @@ export default {
   },
   msg: {
     initFailed: "Init failed: {error}",
-    pairCreated: "Equip + Host on :5000",
+    pairCreated: "Equip + Host on :5001",
     removeSession: "Remove this session?",
     confirm: "Confirm",
     configApplied: "Config applied",
@@ -36,6 +36,12 @@ export default {
     sentReply: "{summary} → {reply}",
     sentWaiting: "Sent {summary}, waiting for reply (switch peer to reply manually)",
     imported: "Imported {count} messages from {file}",
+  },
+  errors: {
+    portInUseTitle: "HSMS listen port is already in use",
+    portInUseBody:
+      "Passive listening could not start.\n\nListen address: {endpoint}\nPort {port} is already used by another process.\n\nChange this session to port {suggestedPort} and update the peer configuration, or stop the process using the port.",
+    confirm: "OK",
   },
   conn: {
     name: "Name",
