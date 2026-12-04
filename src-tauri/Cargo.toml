@@ -1,6 +1,6 @@
 [package]
 name = "secs-simulator"
-version = "1.3.0"
+version = "1.4.0"
 description = "SECS/HSMS-SS dual-role simulator (Host/Equipment) powered by secs4rs"
 authors = ["Kairo"]
 edition = "2021"

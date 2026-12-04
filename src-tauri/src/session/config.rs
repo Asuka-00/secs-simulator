@@ -65,7 +65,7 @@ impl Default for SessionConfig {
             linktest_seconds: 30.0,
             rebind_if_passive: true,
             mdln: "SECS-SIM".into(),
-            softrev: "1.3.0".into(),
+            softrev: "1.4.0".into(),
             clock_type: ClockType::A16,
         }
     }

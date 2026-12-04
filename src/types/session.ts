@@ -114,7 +114,7 @@ export function defaultSessionConfig(overrides?: Partial<SessionConfig>): Sessio
     linktestSeconds: 30,
     rebindIfPassive: true,
     mdln: "SECS-SIM",
-    softrev: "1.3.0",
+    softrev: "1.4.0",
     clockType: "a16",
     ...overrides,
   };
