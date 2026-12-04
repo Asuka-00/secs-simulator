@@ -1,8 +1,9 @@
 //! Live per-session flow scheduler (interval / inbound / Selected / manual).
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
+use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -17,13 +18,32 @@ use crate::session::log::LogEntry;
 use crate::session::runtime::{emit_session_event, push_log, SessionEvent};
 use crate::session::{SessionManager, SharedSessionManager};
 
-use super::eval::NodeResult;
+use super::eval::{eval_trigger, NodeResult};
 use super::model::{Flow, SendData, WaitData};
 use super::walk::walk;
 
+const MAX_QUEUED: usize = 100;
+const MAX_INBOX: usize = 1000;
+
+/// Received messages a run's wait nodes have not consumed yet, oldest first.
+type Inbox = Arc<Mutex<VecDeque<HsmsMessage>>>;
+
 struct RunHandle {
     stop: Arc<AtomicBool>,
-    inbound_tx: Option<SyncSender<HsmsMessage>>,
+    inbox: Inbox,
+    /// SxFy the flow waits for; nothing else enters the inbox.
+    waits: Vec<(i32, i32)>,
+    /// Inbound triggers that arrived while running; run one after another.
+    queued: VecDeque<HsmsMessage>,
+}
+
+fn waits_of(flow: &Flow) -> Vec<(i32, i32)> {
+    flow.nodes
+        .iter()
+        .filter(|n| n.node_type == "wait")
+        .filter_map(|n| n.parse::<WaitData>().ok())
+        .map(|w| (w.stream, w.function))
+        .collect()
 }
 
 #[derive(Clone)]
@@ -91,7 +111,7 @@ impl FlowRuntime {
         if let Ok(mut g) = self.running.lock() {
             if let Some(h) = g.get_mut(flow_id) {
                 h.stop.store(true, Ordering::SeqCst);
-                h.inbound_tx.take();
+                h.queued.clear();
             }
         }
     }
@@ -116,26 +136,40 @@ impl FlowRuntime {
     }
 
     pub fn on_inbound(&self, msg: &HsmsMessage) {
-        if let Ok(g) = self.running.lock() {
-            for h in g.values() {
-                let Some(tx) = h.inbound_tx.as_ref() else {
-                    continue;
-                };
-                match tx.try_send(msg.clone()) {
-                    Ok(()) | Err(TrySendError::Full(_)) => {}
-                    Err(TrySendError::Disconnected(_)) => {}
-                }
-            }
-        }
         if !msg.is_data_message() {
             return;
         }
         let stream = msg.get_stream();
         let function = msg.get_function();
-        let start = Some(NodeResult::from_hsms(msg));
+        if let Ok(g) = self.running.lock() {
+            for h in g.values().filter(|h| h.waits.contains(&(stream, function))) {
+                if let Ok(mut inbox) = h.inbox.lock() {
+                    if inbox.len() >= MAX_INBOX {
+                        inbox.pop_front();
+                    }
+                    inbox.push_back(msg.clone());
+                }
+            }
+        }
+        let received = NodeResult::from_hsms(msg);
         for f in self.flows_snapshot() {
-            if f.enabled && f.matches_inbound(stream, function) {
-                let _ = self.start_inner(&f.id, start.clone(), false);
+            if !f.enabled || !f.matches_inbound(stream, function) {
+                continue;
+            }
+            let Some(t) = f.trigger_data() else {
+                continue;
+            };
+            let (hit, why) = eval_trigger(&t.combinator, &t.clauses, &received);
+            if hit {
+                let _ = self.start_inner(&f.id, Some(msg.clone()), false);
+            } else {
+                // otherwise a flow that stays quiet gives no clue why
+                push_log(
+                    &self.manager,
+                    &self.app,
+                    &self.session_id,
+                    LogEntry::system(format!("flow `{}` not triggered: {why}", f.name)),
+                );
             }
         }
     }
@@ -148,10 +182,15 @@ impl FlowRuntime {
         self.flows.lock().map(|g| g.clone()).unwrap_or_default()
     }
 
+    fn log(&self, line: String) {
+        push_log(&self.manager, &self.app, &self.session_id, LogEntry::system(line));
+    }
+
+    /// `start` is the inbound message that triggered the run, if any.
     fn start_inner(
         &self,
         flow_id: &str,
-        start: Option<NodeResult>,
+        start: Option<HsmsMessage>,
         fail_if_running: bool,
     ) -> AppResult<()> {
         if self.stop.load(Ordering::SeqCst) {
@@ -163,113 +202,151 @@ impl FlowRuntime {
             .find(|f| f.id == flow_id)
             .ok_or_else(|| AppError::Message(format!("flow not found: {flow_id}")))?;
 
-        let (tx, rx) = sync_channel::<HsmsMessage>(32);
+        let inbox: Inbox = Arc::default();
         let run_stop = Arc::new(AtomicBool::new(false));
-        {
+        let busy = {
             let mut g = self
                 .running
                 .lock()
                 .map_err(|e| AppError::Message(e.to_string()))?;
-            if g.contains_key(flow_id) {
-                if fail_if_running {
-                    return Err(AppError::Message("flow already running".into()));
+            match g.get_mut(flow_id) {
+                Some(h) => {
+                    if fail_if_running {
+                        return Err(AppError::Message("flow already running".into()));
+                    }
+                    // timer and Selected ticks are skipped; only messages must not be lost
+                    let Some(msg) = start.clone() else {
+                        return Ok(());
+                    };
+                    if h.queued.len() < MAX_QUEUED {
+                        h.queued.push_back(msg);
+                        Some(format!("busy, trigger queued ({})", h.queued.len()))
+                    } else {
+                        Some(format!("queue full ({MAX_QUEUED}), trigger dropped"))
+                    }
                 }
-                return Ok(());
+                None => {
+                    g.insert(
+                        flow_id.to_string(),
+                        RunHandle {
+                            stop: Arc::clone(&run_stop),
+                            inbox: Arc::clone(&inbox),
+                            waits: waits_of(&flow),
+                            queued: VecDeque::new(),
+                        },
+                    );
+                    None
+                }
             }
-            g.insert(
-                flow_id.to_string(),
-                RunHandle {
-                    stop: Arc::clone(&run_stop),
-                    inbound_tx: Some(tx),
-                },
-            );
+        };
+        // logged outside the lock: push_log takes the manager lock
+        if let Some(note) = busy {
+            self.log(format!("flow `{}` {note}", flow.name));
+            return Ok(());
         }
 
-        let sid = self.session_id.clone();
-        let mgr = Arc::clone(&self.manager);
-        let app = self.app.clone();
-        let global_stop = Arc::clone(&self.stop);
-        let running = Arc::clone(&self.running);
-        let fid = flow.id.clone();
-        let fname = flow.name.clone();
+        let rt = self.clone();
+        thread::spawn(move || rt.run_queue(flow, start, inbox, run_stop));
+        Ok(())
+    }
 
-        push_log(
-            &mgr,
-            &app,
-            &sid,
-            LogEntry::system(format!("flow `{fname}` start")),
+    /// Run the flow, then once more for every trigger queued meanwhile.
+    fn run_queue(
+        &self,
+        mut flow: Flow,
+        mut start: Option<HsmsMessage>,
+        inbox: Inbox,
+        run_stop: Arc<AtomicBool>,
+    ) {
+        let fid = flow.id.clone();
+        loop {
+            let status = self.run_once(&flow, start, &inbox, &run_stop);
+            match self.next_queued(&fid, &run_stop) {
+                Some((next, msg)) => {
+                    flow = next;
+                    start = Some(msg);
+                }
+                None => {
+                    emit_session_event(
+                        &self.app,
+                        SessionEvent::flow_done(&self.session_id, &fid, &status),
+                    );
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Pop the next trigger, or release the flow; one lock so none slips in between.
+    fn next_queued(&self, flow_id: &str, run_stop: &AtomicBool) -> Option<(Flow, HsmsMessage)> {
+        // re-read: the flow may have been edited, disabled or deleted while running
+        let flow = self
+            .flows_snapshot()
+            .into_iter()
+            .find(|f| f.id == flow_id && f.enabled);
+        let mut g = self.running.lock().ok()?;
+        let handle = g.get_mut(flow_id)?;
+        let stopped = self.stop.load(Ordering::SeqCst) || run_stop.load(Ordering::SeqCst);
+        if let (false, Some(flow)) = (stopped, flow) {
+            if let Some(msg) = handle.queued.pop_front() {
+                handle.waits = waits_of(&flow);
+                if let Ok(mut inbox) = handle.inbox.lock() {
+                    inbox.clear();
+                }
+                return Some((flow, msg));
+            }
+        }
+        g.remove(flow_id);
+        None
+    }
+
+    /// One walk; returns "ok" or the error text.
+    fn run_once(
+        &self,
+        flow: &Flow,
+        start: Option<HsmsMessage>,
+        inbox: &Inbox,
+        run_stop: &Arc<AtomicBool>,
+    ) -> String {
+        let mgr = Arc::clone(&self.manager);
+        let sid = self.session_id.clone();
+        let global_stop = &self.stop;
+        let name = flow.name.clone();
+        self.log(format!("flow `{name}` start"));
+
+        // primaries this run is handling, so its secondaries answer the right one
+        let received = RefCell::new(start.iter().cloned().collect::<Vec<_>>());
+        let result = walk(
+            flow,
+            start.as_ref().map(NodeResult::from_hsms),
+            |data| {
+                let handled = received.borrow().clone();
+                send_until_stop(&mgr, &sid, data, handled, inbox, global_stop, run_stop)
+            },
+            |wd| {
+                let msg = wait_inbound(inbox, wd, global_stop, run_stop)?;
+                let result = NodeResult::from_hsms(&msg);
+                received.borrow_mut().push(msg);
+                Ok(result)
+            },
+            |ms| delay_ms(ms, global_stop, run_stop),
+            || global_stop.load(Ordering::SeqCst) || run_stop.load(Ordering::SeqCst),
+            |node_id, status| {
+                emit_session_event(
+                    &self.app,
+                    SessionEvent::flow_progress(&self.session_id, &flow.id, node_id, status),
+                );
+            },
+            |line| self.log(format!("flow `{name}` {line}")),
         );
 
-        thread::spawn(move || {
-            let stopped = {
-                let gs = Arc::clone(&global_stop);
-                let rs = Arc::clone(&run_stop);
-                move || gs.load(Ordering::SeqCst) || rs.load(Ordering::SeqCst)
-            };
-            let log = {
-                let (mgr, app, sid, name) = (Arc::clone(&mgr), app.clone(), sid.clone(), fname.clone());
-                move |line: String| {
-                    push_log(&mgr, &app, &sid, LogEntry::system(format!("flow `{name}` {line}")));
-                }
-            };
-            let result = walk(
-                &flow,
-                start,
-                {
-                    let mgr = Arc::clone(&mgr);
-                    let sid = sid.clone();
-                    let gs = Arc::clone(&global_stop);
-                    let rs = Arc::clone(&run_stop);
-                    move |data| send_until_stop(&mgr, &sid, data, &gs, &rs)
-                },
-                {
-                    let st = Arc::clone(&global_stop);
-                    let rs = Arc::clone(&run_stop);
-                    move |wd| wait_inbound(&rx, wd, &st, &rs)
-                },
-                |ms| delay_ms(ms, &global_stop, &run_stop),
-                stopped,
-                {
-                    let app = app.clone();
-                    let sid = sid.clone();
-                    let fid = fid.clone();
-                    move |node_id, status| {
-                        emit_session_event(
-                            &app,
-                            SessionEvent::flow_progress(&sid, &fid, node_id, status),
-                        );
-                    }
-                },
-                log,
-            );
-
-            if let Ok(mut g) = running.lock() {
-                g.remove(&fid);
-            }
-
-            match result {
-                Ok(()) => {
-                    push_log(
-                        &mgr,
-                        &app,
-                        &sid,
-                        LogEntry::system(format!("flow `{fname}` done")),
-                    );
-                    emit_session_event(&app, SessionEvent::flow_done(&sid, &fid, "ok"));
-                }
-                Err(e) => {
-                    let msg = e.to_string();
-                    push_log(
-                        &mgr,
-                        &app,
-                        &sid,
-                        LogEntry::system(format!("flow `{fname}` {msg}")),
-                    );
-                    emit_session_event(&app, SessionEvent::flow_done(&sid, &fid, &msg));
-                }
-            }
-        });
-        Ok(())
+        let status = match result {
+            Ok(()) => "ok".to_string(),
+            Err(e) => e.to_string(),
+        };
+        let shown = if status == "ok" { "done" } else { status.as_str() };
+        self.log(format!("flow `{name}` {shown}"));
+        status
     }
 
     fn spawn_interval(&self) {
@@ -320,37 +397,32 @@ fn delay_ms(ms: u64, global: &AtomicBool, run: &AtomicBool) {
 }
 
 fn wait_inbound(
-    rx: &Receiver<HsmsMessage>,
+    inbox: &Inbox,
     wd: &WaitData,
     global: &AtomicBool,
     run: &AtomicBool,
-) -> AppResult<NodeResult> {
+) -> AppResult<HsmsMessage> {
     let deadline = Instant::now() + Duration::from_millis(wd.timeout_ms.max(1));
     loop {
         if global.load(Ordering::SeqCst) || run.load(Ordering::SeqCst) {
             return Err(AppError::Message("flow stopped".into()));
         }
-        let rem = deadline.saturating_duration_since(Instant::now());
-        if rem.is_zero() {
+        // other SxFy stay for later wait nodes
+        if let Ok(mut g) = inbox.lock() {
+            let found = g
+                .iter()
+                .position(|m| m.get_stream() == wd.stream && m.get_function() == wd.function);
+            if let Some(msg) = found.and_then(|i| g.remove(i)) {
+                return Ok(msg);
+            }
+        }
+        if Instant::now() >= deadline {
             return Err(AppError::ReplyTimeout(format!(
                 "wait S{}F{} timeout",
                 wd.stream, wd.function
             )));
         }
-        match rx.recv_timeout(rem.min(Duration::from_millis(200))) {
-            Ok(msg)
-                if msg.is_data_message()
-                    && msg.get_stream() == wd.stream
-                    && msg.get_function() == wd.function =>
-            {
-                return Ok(NodeResult::from_hsms(&msg));
-            }
-            Ok(_) => {}
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(AppError::Message("flow stopped".into()));
-            }
-        }
+        thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -401,6 +473,8 @@ fn send_until_stop(
     manager: &SharedSessionManager,
     session_id: &str,
     data: &SendData,
+    handled: Vec<HsmsMessage>,
+    inbox: &Inbox,
     global: &AtomicBool,
     run: &AtomicBool,
 ) -> AppResult<Option<NodeResult>> {
@@ -408,8 +482,9 @@ fn send_until_stop(
     let mgr = Arc::clone(manager);
     let sid = session_id.to_string();
     let data = data.clone();
+    let inbox = Arc::clone(inbox);
     thread::spawn(move || {
-        let _ = tx.send(resolve_and_send(&mgr, &sid, &data));
+        let _ = tx.send(resolve_and_send(&mgr, &sid, &data, &handled, &inbox));
     });
     loop {
         if global.load(Ordering::SeqCst) || run.load(Ordering::SeqCst) {
@@ -429,6 +504,8 @@ fn resolve_and_send(
     manager: &SharedSessionManager,
     session_id: &str,
     data: &SendData,
+    handled: &[HsmsMessage],
+    inbox: &Inbox,
 ) -> AppResult<Option<NodeResult>> {
     let (role, cat) = {
         let g = manager
@@ -444,7 +521,19 @@ fn resolve_and_send(
     let stream = msg.stream;
     let function = msg.function;
     let wbit = msg.wait;
+    // A new request: what arrived earlier cannot be its follow-up, so later waits skip it.
+    // shortcut: also drops follow-ups of an earlier request; track per request if flows need that.
+    if wbit && function % 2 == 1 {
+        if let Ok(mut g) = inbox.lock() {
+            g.clear();
+        }
+    }
+    let to = handled
+        .iter()
+        .rev()
+        .find(|p| p.get_stream() == stream && p.get_function() + 1 == function);
     // Only a reply is judgeable; without one, branches must not read our own body.
-    let reply = SessionManager::send_data(manager, session_id, stream, function, wbit, body)?;
+    let reply =
+        SessionManager::send_data_to(manager, session_id, stream, function, wbit, body, to)?;
     Ok(reply.map(|r| NodeResult::from_hsms(&r)))
 }

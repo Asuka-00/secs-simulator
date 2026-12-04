@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, inject, type Ref } from "vue";
 import { useI18n } from "vue-i18n";
-import type { FlowNodeType } from "../../types/flow";
-import type { PrefabMessage } from "../../types/session";
-import { expectsReply } from "../../utils/flowBranch";
+import type { BranchClause, FlowNodeType } from "../../types/flow";
+import type { PrefabMessage, Role } from "../../types/session";
+import { expectsReply, inboundPatch, resultMessage } from "../../utils/flowBranch";
+import { isHostToEquip, messageLeafLabel, sortTransactions } from "../../utils/messageTree";
+import FlowClauses from "./FlowClauses.vue";
 import FlowBranchEditor from "./FlowBranchEditor.vue";
 
 interface InspNode {
@@ -35,6 +37,33 @@ const emit = defineEmits<{
 const { t } = useI18n();
 
 const ty = computed(() => (props.node?.type ?? "") as FlowNodeType | "");
+
+const role = inject<Ref<Role>>("sessionRole")!;
+
+/** The message the trigger currently points at, if it is an inbound trigger. */
+const inbound = computed(() =>
+  props.node && ty.value === "trigger" && props.node.data.kind === "onInbound"
+    ? resultMessage(props.node, props.catalog)
+    : undefined,
+);
+
+/** What this role can receive, plus whatever is already picked. */
+const inboundChoices = computed(() =>
+  sortTransactions(
+    props.catalog.filter(
+      (m) => m === inbound.value || isHostToEquip(m.direction) !== (role.value === "host"),
+    ),
+  ),
+);
+
+function pickInbound(id: string) {
+  const m = props.catalog.find((x) => x.id === id);
+  if (props.node && m) emit("patch", inboundPatch(props.node.data, m));
+}
+
+function patch(next: Record<string, unknown>) {
+  if (props.node) emit("patch", { ...props.node.data, ...next });
+}
 
 function set(key: string, value: unknown) {
   if (!props.node) return;
@@ -82,24 +111,38 @@ function set(key: string, value: unknown) {
           <el-option :label="t('flow.kindInterval')" value="interval" />
         </el-select>
         <template v-if="node.data.kind === 'onInbound'">
-          <div class="row">
-            <el-input-number
-              :model-value="(node.data.stream as number) ?? 1"
+          <label class="field">
+            {{ t("flow.inboundMsg") }}
+            <el-select
+              :model-value="inbound?.id"
               size="small"
+              filterable
+              :placeholder="
+                node.data.stream != null
+                  ? `S${node.data.stream}F${node.data.function}`
+                  : t('flow.pickMessage')
+              "
+              @change="pickInbound"
+            >
+              <el-option
+                v-for="m in inboundChoices"
+                :key="m.id"
+                :label="messageLeafLabel(m)"
+                :value="m.id"
+              />
+            </el-select>
+          </label>
+          <template v-if="node.data.stream != null">
+            <div class="hint">{{ t("flow.inboundHint") }}</div>
+            <FlowClauses
+              :clauses="(node.data.clauses as BranchClause[]) ?? []"
+              :combinator="node.data.combinator as 'and' | 'or' | undefined"
+              :sources="[node]"
+              :catalog="catalog"
               :min="0"
-              :max="127"
-              controls-position="right"
-              @change="(v: number | undefined) => set('stream', v ?? 1)"
+              @patch="patch"
             />
-            <el-input-number
-              :model-value="(node.data.function as number) ?? 1"
-              size="small"
-              :min="0"
-              :max="255"
-              controls-position="right"
-              @change="(v: number | undefined) => set('function', v ?? 1)"
-            />
-          </div>
+          </template>
         </template>
         <div
           v-if="node.data.kind && node.data.kind !== 'manual'"

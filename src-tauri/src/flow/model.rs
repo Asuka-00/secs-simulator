@@ -82,6 +82,11 @@ pub struct TriggerData {
     pub function: Option<i32>,
     #[serde(default)]
     pub interval_ms: Option<u64>,
+    /// Inbound only: conditions on the received body; none means any message of this SxFy.
+    #[serde(default = "default_and")]
+    pub combinator: String,
+    #[serde(default)]
+    pub clauses: Vec<BranchClause>,
 }
 
 fn default_manual() -> String {

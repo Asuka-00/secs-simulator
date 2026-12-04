@@ -32,6 +32,12 @@ export interface TriggerData {
   stream?: number;
   function?: number;
   intervalMs?: number;
+  /** Inbound only: the picked definition (names the fields) and the conditions on its body. */
+  messageId?: string;
+  messageName?: string;
+  direction?: string;
+  combinator?: "and" | "or";
+  clauses?: BranchClause[];
 }
 
 export interface SendData {

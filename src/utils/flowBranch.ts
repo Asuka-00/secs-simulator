@@ -67,6 +67,14 @@ export function isSource(node: FlowSource, catalog: PrefabMessage[]): boolean {
 /** Definition of the message a source node yields: the reply for sends, the inbound otherwise. */
 export function resultMessage(node: FlowSource, catalog: PrefabMessage[]): PrefabMessage | undefined {
   if (node.type !== "send") {
+    // the inbound trigger remembers which definition was picked
+    const picked = catalog.find(
+      (m) =>
+        m.id === node.data.messageId &&
+        m.stream === node.data.stream &&
+        m.function === node.data.function,
+    );
+    if (picked) return picked;
     const same = catalog.filter((m) => m.stream === node.data.stream && m.function === node.data.function);
     return same.find((m) => ensureBodyTree(m.bodyTree, m.bodySml).length > 0) ?? same[0];
   }
@@ -156,4 +164,36 @@ export function labelFirstValues(
     return { ...data, cases: cases.map((r) => ({ ...r, clauses: r.clauses.map(label) })) };
   }
   return { ...data, clauses: ((data.clauses as BranchClause[]) ?? []).map(label) };
+}
+
+const OPS = { eq: "=", ne: "≠", gt: ">", lt: "<", contains: "∋" } as const;
+
+/** One condition as nodes show it, e.g. "RCMD = START". */
+export function describeClause(
+  c: BranchClause,
+  sources: FlowSource[],
+  catalog: PrefabMessage[],
+  fallback: string,
+): string {
+  const field =
+    c.field === "sxFy" || c.field === "sml"
+      ? c.field
+      : (clauseField(c, sources, catalog)?.name ?? ((c.field === "bodyPath" && c.path) || fallback));
+  return `${field} ${OPS[c.op]} ${c.value}`;
+}
+
+/** Point an inbound trigger at a message; conditions of another message no longer apply. */
+export function inboundPatch(
+  data: Record<string, unknown>,
+  m: Partial<PrefabMessage> & { id?: string },
+): Record<string, unknown> {
+  return {
+    ...data,
+    messageId: m.id,
+    stream: m.stream,
+    function: m.function,
+    direction: m.direction,
+    messageName: m.messageName,
+    clauses: m.id === data.messageId ? data.clauses : [],
+  };
 }

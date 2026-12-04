@@ -20,6 +20,8 @@ use crate::session::config::{ConnectionMode, Role, SessionConfig, DEFAULT_HSMS_P
 use crate::session::log::{LogDirection, LogEntry};
 use crate::session::SharedSessionManager;
 
+const MAX_PENDING_PRIMARIES: usize = 64;
+
 /// UI / event channel name (single channel, payload carries sessionId).
 pub const SESSION_EVENT: &str = "session-event";
 
@@ -341,7 +343,7 @@ fn attach_auto_reply(
     session_id: String,
     role: Role,
     catalog: SharedCatalog,
-    pending_primary: Arc<Mutex<Option<HsmsMessage>>>,
+    pending_primary: Arc<Mutex<Vec<HsmsMessage>>>,
     manager: SharedSessionManager,
     app: Option<AppHandle>,
     flow_rt: Option<FlowRuntime>,
@@ -367,7 +369,10 @@ fn attach_auto_reply(
             emit_session_event(&app, SessionEvent::rule_hit(&sid, "catalog", sx));
         } else if msg.wbit() && msg.get_function() % 2 == 1 {
             if let Ok(mut g) = pending_primary.lock() {
-                *g = Some(msg.clone());
+                if g.len() >= MAX_PENDING_PRIMARIES {
+                    g.remove(0);
+                }
+                g.push(msg.clone());
             }
         }
         if let Some(rt) = &flow_rt {
@@ -381,8 +386,8 @@ pub struct SessionRuntime {
     pub comm: Arc<HsmsSsCommunicator>,
     pub catalog: SharedCatalog,
     pub role: Role,
-    /// Last inbound W-bit primary not consumed by AutoReply (for manual secondary).
-    pub pending_primary: Arc<Mutex<Option<HsmsMessage>>>,
+    /// Inbound W-bit primaries not answered yet, oldest first (for manual / flow secondaries).
+    pub pending_primary: Arc<Mutex<Vec<HsmsMessage>>>,
 }
 
 impl SessionRuntime {
@@ -403,7 +408,7 @@ impl SessionRuntime {
         let comm = Arc::new(HsmsSsCommunicator::new_instance(hsms_cfg));
         let catalog = new_shared_catalog(catalog);
         let role = cfg.role.clone();
-        let pending_primary = Arc::new(Mutex::new(None));
+        let pending_primary = Arc::new(Mutex::new(Vec::new()));
 
         attach_message_loggers(&comm, session_id.clone(), Arc::clone(&manager), app.clone());
         attach_auto_reply(
@@ -545,15 +550,22 @@ impl SessionRuntime {
         })
     }
 
-    /// If `function` is the secondary for the remembered primary, take it.
-    pub fn take_pending_reply(&self, stream: i32, function: i32) -> Option<HsmsMessage> {
+    /// Take the primary that `function` answers: exactly `to` when the caller knows which
+    /// message it handles (None if already answered), otherwise the newest matching one.
+    pub fn take_pending_reply(
+        &self,
+        stream: i32,
+        function: i32,
+        to: Option<&HsmsMessage>,
+    ) -> Option<HsmsMessage> {
         let mut g = self.pending_primary.lock().ok()?;
-        let pri = g.as_ref()?;
-        if pri.get_stream() == stream && pri.get_function() + 1 == function {
-            g.take()
-        } else {
-            None
-        }
+        let index = match to {
+            Some(m) => g.iter().position(|p| p.system_bytes_key() == m.system_bytes_key()),
+            None => g
+                .iter()
+                .rposition(|p| p.get_stream() == stream && p.get_function() + 1 == function),
+        }?;
+        Some(g.remove(index))
     }
 
     pub fn close(&self) {

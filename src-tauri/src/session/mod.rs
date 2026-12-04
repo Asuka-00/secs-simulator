@@ -509,7 +509,7 @@ impl SessionManager {
 
     /// Send DATA via live runtime.
     ///
-    /// Even-function sends reuse the last unmatched inbound W-bit primary
+    /// Even-function sends reuse the newest unanswered inbound W-bit primary
     /// (`send_data_reply`) so a manual S6F12 completes the peer's T3 wait.
     ///
     /// Does **not** hold the manager lock across wire I/O (pass-through loggers re-enter the lock).
@@ -520,6 +520,19 @@ impl SessionManager {
         function: i32,
         wbit: bool,
         body: secs4rs::secs2::Secs2,
+    ) -> AppResult<Option<secs4rs::hsms::HsmsMessage>> {
+        Self::send_data_to(manager, id, stream, function, wbit, body, None)
+    }
+
+    /// [`send_data`] where a secondary answers the primary `to`, not just the newest one.
+    pub fn send_data_to(
+        manager: &SharedSessionManager,
+        id: &str,
+        stream: i32,
+        function: i32,
+        wbit: bool,
+        body: secs4rs::secs2::Secs2,
+        to: Option<&secs4rs::hsms::HsmsMessage>,
     ) -> AppResult<Option<secs4rs::hsms::HsmsMessage>> {
         let (comm, reply_to) = {
             let guard = manager
@@ -540,7 +553,7 @@ impl SessionManager {
                 // Best-effort: still try send; communicator will error if not selected.
             }
             let reply_to = if function % 2 == 0 {
-                rt.take_pending_reply(stream, function)
+                rt.take_pending_reply(stream, function, to)
             } else {
                 None
             };
@@ -1185,7 +1198,7 @@ mod tests {
     }
 
     #[test]
-    fn flow_on_inbound_s1f1_sends_s5f1() {
+    fn flow_on_inbound_filters_body_then_sends() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         drop(listener);
@@ -1201,7 +1214,8 @@ mod tests {
                     "name": "alm",
                     "enabled": true,
                     "nodes": [
-                        {"id":"t1","type":"trigger","position":{"x":0,"y":0},"data":{"kind":"onInbound","stream":1,"function":1}},
+                        {"id":"t1","type":"trigger","position":{"x":0,"y":0},"data":{"kind":"onInbound","stream":2,"function":41,"clauses":[
+                            {"field":"bodyPath","path":"0","op":"eq","value":"START"}]}},
                         {"id":"s5","type":"send","position":{"x":0,"y":80},"data":{"stream":5,"function":1,"direction":"H<-E"}}
                     ],
                     "edges": [{"id":"e1","source":"t1","target":"s5"}]
@@ -1215,8 +1229,105 @@ mod tests {
         SessionManager::open_session(&manager, &host_id, None).unwrap();
         assert!(wait_until_selected(&manager, &host_id, Duration::from_secs(5)));
 
-        SessionManager::send_sml(&manager, &host_id, "S1F1 W.").unwrap();
+        SessionManager::send_sml(&manager, &host_id, "S2F41 <L <A \"STOP\"> <L>>.").unwrap();
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(
+            manager.lock().unwrap().session_ref(&equip_id).unwrap().logs.count_data_sf(5, 1),
+            0,
+            "a body that fails the condition must not trigger"
+        );
+        SessionManager::send_sml(&manager, &host_id, "S2F41 <L <A \"START\"> <L>>.").unwrap();
         assert!(wait_data_sf(&manager, &equip_id, 5, 1), "onInbound should send S5F1");
+
+        SessionManager::close_session(&manager, &host_id, None).unwrap();
+        SessionManager::close_session(&manager, &equip_id, None).unwrap();
+    }
+
+    /// Poll until `count` DATA entries of this SxFy are logged.
+    fn wait_count(manager: &SharedSessionManager, id: &str, stream: u8, function: u8, count: usize) -> bool {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while std::time::Instant::now() < deadline {
+            let seen = manager.lock().unwrap().session_ref(id).unwrap().logs.count_data_sf(stream, function);
+            if seen >= count {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(40));
+        }
+        false
+    }
+
+    fn open_pair_with_flow(flow: serde_json::Value) -> (SharedSessionManager, String, String) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let manager = new_shared();
+        let (equip_id, host_id) = seed_pair(&manager, port);
+        manager.lock().unwrap().set_flows(&equip_id, vec![parse_flow(flow)]).unwrap();
+        SessionManager::open_session(&manager, &equip_id, None).unwrap();
+        thread::sleep(Duration::from_millis(150));
+        SessionManager::open_session(&manager, &host_id, None).unwrap();
+        assert!(wait_until_selected(&manager, &host_id, Duration::from_secs(5)));
+        (manager, equip_id, host_id)
+    }
+
+    /// Two requests arrive while the flow is busy: both are handled, each reply
+    /// answering its own primary, so neither host send hits T3.
+    #[test]
+    fn busy_flow_queues_triggers_and_replies_to_each() {
+        let (manager, equip_id, host_id) = open_pair_with_flow(serde_json::json!({
+            "id": "q", "name": "q", "enabled": true,
+            "nodes": [
+                {"id":"t","type":"trigger","data":{"kind":"onInbound","stream":6,"function":11}},
+                {"id":"d","type":"delay","data":{"ms":300}},
+                {"id":"s","type":"send","data":{"stream":6,"function":12,"direction":"H->E"}}
+            ],
+            "edges": [{"id":"e1","source":"t","target":"d"},{"id":"e2","source":"d","target":"s"}]
+        }));
+
+        let senders: Vec<_> = (0..2)
+            .map(|_| {
+                let (mgr, hid) = (Arc::clone(&manager), host_id.clone());
+                thread::spawn(move || {
+                    let body = secs4rs::secs2::Secs2::list_empty();
+                    SessionManager::send_data(&mgr, &hid, 6, 11, true, body)
+                })
+            })
+            .collect();
+        for sender in senders {
+            let reply = sender.join().unwrap().expect("no T3").expect("S6F12");
+            assert_eq!((reply.get_stream(), reply.get_function()), (6, 12));
+        }
+
+        SessionManager::close_session(&manager, &host_id, None).unwrap();
+        SessionManager::close_session(&manager, &equip_id, None).unwrap();
+    }
+
+    /// A burst of unrelated messages does not push the awaited ones out, and a
+    /// message for a later wait node survives the earlier wait.
+    #[test]
+    fn wait_nodes_keep_messages_through_a_burst() {
+        let (manager, equip_id, host_id) = open_pair_with_flow(serde_json::json!({
+            "id": "w", "name": "w", "enabled": false,
+            "nodes": [
+                {"id":"t","type":"trigger","data":{"kind":"manual"}},
+                {"id":"d","type":"delay","data":{"ms":500}},
+                {"id":"a","type":"wait","data":{"stream":6,"function":11,"timeoutMs":3000}},
+                {"id":"b","type":"wait","data":{"stream":2,"function":41,"timeoutMs":3000}},
+                {"id":"s","type":"send","data":{"stream":5,"function":2,"direction":"H->E"}}
+            ],
+            "edges": [
+                {"id":"e1","source":"t","target":"d"},{"id":"e2","source":"d","target":"a"},
+                {"id":"e3","source":"a","target":"b"},{"id":"e4","source":"b","target":"s"}
+            ]
+        }));
+        SessionManager::flow_run(&manager, &equip_id, "w").unwrap();
+
+        for _ in 0..40 {
+            SessionManager::send_sml(&manager, &host_id, "S9F1 <L>.").unwrap();
+        }
+        SessionManager::send_sml(&manager, &host_id, "S2F41 <L>.").unwrap();
+        SessionManager::send_sml(&manager, &host_id, "S6F11 <L>.").unwrap();
+        assert!(wait_count(&manager, &equip_id, 5, 2, 1), "both waits should be satisfied");
 
         SessionManager::close_session(&manager, &host_id, None).unwrap();
         SessionManager::close_session(&manager, &equip_id, None).unwrap();

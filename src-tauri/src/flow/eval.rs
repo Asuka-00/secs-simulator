@@ -154,6 +154,34 @@ pub fn eval_clause(
     (ok, format!("{sx} {name}={shown} (want {op} {}: {mark})", clause.value))
 }
 
+/// All or any of the conditions (`combinator`); no conditions always holds.
+fn eval_all(
+    combinator: &str,
+    clauses: &[BranchClause],
+    last_id: Option<&str>,
+    ctx: &std::collections::HashMap<String, NodeResult>,
+) -> (bool, Vec<String>) {
+    let results: Vec<(bool, String)> = clauses
+        .iter()
+        .map(|c| eval_clause(c, last_id, ctx))
+        .collect();
+    let hit = if results.is_empty() {
+        true
+    } else if combinator.eq_ignore_ascii_case("or") {
+        results.iter().any(|r| r.0)
+    } else {
+        results.iter().all(|r| r.0)
+    };
+    (hit, results.into_iter().map(|r| r.1).collect())
+}
+
+/// Whether a received message meets the inbound trigger's conditions, and why.
+pub fn eval_trigger(combinator: &str, clauses: &[BranchClause], received: &NodeResult) -> (bool, String) {
+    let ctx = std::collections::HashMap::from([("in".to_string(), received.clone())]);
+    let (hit, why) = eval_all(combinator, clauses, Some("in"), &ctx);
+    (hit, why.join(", "))
+}
+
 /// First matching route wins. Returns the outlet handle and why it was taken.
 pub fn eval_branch(
     data: &BranchData,
@@ -173,19 +201,7 @@ pub fn eval_branch(
     };
     let mut tried = Vec::new();
     for (index, case) in cases.iter().enumerate() {
-        let results: Vec<(bool, String)> = case
-            .clauses
-            .iter()
-            .map(|c| eval_clause(c, last_id, ctx))
-            .collect();
-        let hit = if results.is_empty() {
-            true
-        } else if case.combinator.eq_ignore_ascii_case("or") {
-            results.iter().any(|r| r.0)
-        } else {
-            results.iter().all(|r| r.0)
-        };
-        let why: Vec<String> = results.into_iter().map(|r| r.1).collect();
+        let (hit, why) = eval_all(&case.combinator, &case.clauses, last_id, ctx);
         if hit {
             return (case.id.clone(), format!("{} -> #{}", why.join(", "), index + 1));
         }

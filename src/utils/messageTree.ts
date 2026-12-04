@@ -22,7 +22,7 @@ export interface MsgTreeNode {
  * between the two ("… Request" / "… Data"), so they only separate real variants:
  * several messages sharing one SxFy and direction (e.g. S6F11 events).
  */
-function sortTransactions(messages: PrefabMessage[]): PrefabMessage[] {
+export function sortTransactions(messages: PrefabMessage[]): PrefabMessage[] {
   const slot = (m: PrefabMessage) => `${m.stream}:${m.function}:${isHostToEquip(m.direction)}`;
   const count = new Map<string, number>();
   for (const m of messages) count.set(slot(m), (count.get(slot(m)) ?? 0) + 1);

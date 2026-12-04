@@ -18,7 +18,7 @@ import { directionText } from "../../utils/messageTree";
 import DirectionMark from "../DirectionMark.vue";
 import { blankFlow, buildPreset, type PresetKind } from "./presets";
 import FlowInspector from "./FlowInspector.vue";
-import { branchSources, labelFirstValues, newClause } from "../../utils/flowBranch";
+import { branchSources, inboundPatch, labelFirstValues, newClause } from "../../utils/flowBranch";
 import TriggerNode from "./nodes/TriggerNode.vue";
 import SendNode from "./nodes/SendNode.vue";
 import DelayNode from "./nodes/DelayNode.vue";
@@ -155,7 +155,9 @@ function toPersist(): FlowDef[] {
                     branchSources(n.id, nodes.value, edges.value, props.catalog),
                     props.catalog,
                   )
-                : { ...(n.data as Record<string, unknown>) },
+                : n.type === "trigger" && n.data.clauses?.length
+                  ? labelFirstValues(n.data, [{ ...n }], props.catalog)
+                  : { ...(n.data as Record<string, unknown>) },
           })),
           edges: edges.value.map((e) => ({
             id: e.id,
@@ -401,7 +403,7 @@ function applyCatalogToNode(id: string, p: DropPayload): boolean {
   if (n.type === "trigger" && (n.data as { kind?: string }).kind === "onInbound") {
     nodes.value = nodes.value.map((x) =>
       x.id === id
-        ? { ...x, data: { ...x.data, stream: p.stream, function: p.function }, selected: true }
+        ? { ...x, data: inboundPatch(x.data, { ...sendFields(p), id: p.messageId }), selected: true }
         : { ...x, selected: false },
     );
     edges.value = edges.value.map((e) => (e.selected ? { ...e, selected: false } : e));

@@ -11,6 +11,8 @@ import {
   type SessionSummary,
 } from "../types/session";
 
+const LOG_CAP = 5000;
+
 export const useSessionStore = defineStore("session", () => {
   const sessions = ref<SessionSummary[]>([]);
   const configs = ref<Record<string, SessionConfig>>({});
@@ -52,7 +54,8 @@ export const useSessionStore = defineStore("session", () => {
     const cur = logsBySession.value[sessionId] ?? [];
     // Dedup by id if event + pull race
     if (cur.some((e) => e.id === entry.id)) return;
-    logsBySession.value[sessionId] = [...cur, entry];
+    // same cap as the Rust ring buffer (DEFAULT_LOG_CAPACITY)
+    logsBySession.value[sessionId] = [...cur.slice(-(LOG_CAP - 1)), entry];
   }
 
   function applyEvent(ev: SessionEvent) {
