@@ -8,12 +8,6 @@ mod persistence;
 mod session;
 mod sml_bridge;
 
-// Keep legacy modules available for gradual removal (not registered as commands).
-#[allow(dead_code)]
-mod gem_bridge;
-#[allow(dead_code)]
-mod rules;
-
 use commands::app::{
     app_get_settings, app_get_state, app_load_state, app_local_ipv4, app_save_state,
     app_set_settings,
