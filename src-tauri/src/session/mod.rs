@@ -551,8 +551,13 @@ impl SessionManager {
                 .map_err(|e| AppError::Message(format!("send_data_reply failed: {e}")))?;
             return Ok(None);
         }
-        comm.send_data(stream, function, wbit, body)
-            .map_err(|e| AppError::Message(format!("send_data failed: {e}")))
+        comm.send_data(stream, function, wbit, body).map_err(|e| {
+            let text = format!("send_data failed: {e}");
+            match e {
+                secs4rs::hsms::Error::TimeoutT3 { .. } => AppError::ReplyTimeout(text),
+                _ => AppError::Message(text),
+            }
+        })
     }
 
     /// Like [`send_data`], but a W-bit primary returns immediately and waits T3
@@ -986,12 +991,12 @@ mod tests {
                 .messages
                 .iter()
                 .find(|m| m.stream == 6 && m.function == 11)
-                .expect("GEM300_E87_E82_Full.SMD S6F11");
+                .expect("default.SMD S6F11");
             let r = cat
                 .messages
                 .iter()
                 .find(|m| m.stream == 6 && m.function == 12)
-                .expect("GEM300_E87_E82_Full.SMD S6F12");
+                .expect("default.SMD S6F12");
             (p.body_secs2().unwrap(), r.body_secs2().unwrap())
         };
 
@@ -1033,6 +1038,28 @@ mod tests {
             .expect("Host T3")
             .expect("S6F12 reply");
         assert_eq!((reply.get_stream(), reply.get_function()), (6, 12));
+
+        SessionManager::close_session(&manager, &host_id, None).unwrap();
+        SessionManager::close_session(&manager, &equip_id, None).unwrap();
+    }
+
+    #[test]
+    fn unanswered_primary_is_a_reply_timeout() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+
+        let manager = new_shared();
+        let (equip_id, host_id) = seed_pair(&manager, port);
+        SessionManager::open_session(&manager, &equip_id, None).unwrap();
+        thread::sleep(Duration::from_millis(150));
+        SessionManager::open_session(&manager, &host_id, None).unwrap();
+        assert!(wait_until_selected(&manager, &host_id, Duration::from_secs(5)));
+
+        // S1F3 has no AutoReply, so the host's T3 expires.
+        let err = SessionManager::send_data(&manager, &host_id, 1, 3, true, secs4rs::secs2::Secs2::list_empty())
+            .unwrap_err();
+        assert!(matches!(err, crate::error::AppError::ReplyTimeout(_)), "{err}");
 
         SessionManager::close_session(&manager, &host_id, None).unwrap();
         SessionManager::close_session(&manager, &equip_id, None).unwrap();

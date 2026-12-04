@@ -6,6 +6,9 @@ use serde::Serialize;
 pub enum AppError {
     #[error("{0}")]
     Message(String),
+    /// No reply in time (T3, or a flow wait node); flows can route on it.
+    #[error("{0}")]
+    ReplyTimeout(String),
 }
 
 impl Serialize for AppError {

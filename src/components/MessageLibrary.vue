@@ -9,11 +9,11 @@ import type { PrefabMessage } from "../types/session";
 import {
   buildMessageTree,
   filterTree,
-  isHostToEquip,
   type MsgTreeNode,
 } from "../utils/messageTree";
 import { sxFy } from "../types/session";
 import { messageTitle } from "../utils/messageTree";
+import DirectionMark from "./DirectionMark.vue";
 
 const { t } = useI18n();
 
@@ -139,9 +139,6 @@ function onDocClick() {
 onMounted(() => document.addEventListener("click", onDocClick));
 onUnmounted(() => document.removeEventListener("click", onDocClick));
 
-function arrowClass(m: PrefabMessage) {
-  return isHostToEquip(m.direction) ? "arr-h2e" : "arr-e2h";
-}
 </script>
 
 <template>
@@ -188,15 +185,7 @@ function arrowClass(m: PrefabMessage) {
             @contextmenu="onTreeContext($event, data)"
           >
             <template v-if="data.kind === 'message' && data.message">
-              <span
-                class="arr"
-                :class="arrowClass(data.message)"
-                role="img"
-                :title="data.message.direction"
-                :aria-label="data.message.direction"
-              >
-                {{ isHostToEquip(data.message.direction) ? "→" : "←" }}
-              </span>
+              <DirectionMark :direction="data.message.direction" />
               <span class="m-sf">{{ sxFy(data.message) }}</span>
               <span class="m-label" :title="data.label">
                 {{ messageTitle(data.message) === sxFy(data.message) ? "" : messageTitle(data.message) }}
@@ -369,27 +358,6 @@ function arrowClass(m: PrefabMessage) {
   padding-right: 8px;
   font-size: 12px;
   line-height: 1.35;
-}
-
-.arr {
-  flex-shrink: 0;
-  width: 16px;
-  height: 16px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.arr-h2e {
-  color: var(--arr-h2e-fg);
-  background: var(--arr-h2e-bg);
-}
-
-.arr-e2h {
-  color: var(--arr-e2h-fg);
-  background: var(--arr-e2h-bg);
 }
 
 .m-sf {

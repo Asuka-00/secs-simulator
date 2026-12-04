@@ -3,7 +3,7 @@
  * Active session workspace: connection + message tree + log + dialogs.
  * 当前会话工作区：连接 + 消息树 + 日志 + 弹窗。
  */
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, provide, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { invoke } from "@tauri-apps/api/core";
@@ -21,7 +21,8 @@ import MessageLog from "./MessageLog.vue";
 import MessagePropertyDialog from "./MessagePropertyDialog.vue";
 import MessageBodyDialog from "./MessageBodyDialog.vue";
 import FlowWorkspace from "./flow/FlowWorkspace.vue";
-import { isHostToEquip, messageLeafLabel } from "../utils/messageTree";
+import { messageLeafLabel } from "../utils/messageTree";
+import DirectionMark from "./DirectionMark.vue";
 
 const { t } = useI18n();
 
@@ -40,6 +41,8 @@ const emit = defineEmits<{
   refreshLogs: [];
   persist: [];
 }>();
+
+provide("sessionRole", computed(() => props.config.role));
 
 const catalog = ref<MessageCatalog>(emptyCatalog());
 const selectedId = ref<string | null>(null);
@@ -287,12 +290,7 @@ function onSaveConfig(config: SessionConfig) {
 
       <section class="right-col">
         <div v-if="selected" class="selection-bar">
-          <span
-            class="arr"
-            :class="isHostToEquip(selected.direction) ? 'arr-h2e' : 'arr-e2h'"
-          >
-            {{ isHostToEquip(selected.direction) ? "→" : "←" }}
-          </span>
+          <DirectionMark :direction="selected.direction" />
           <span class="sel-label" :title="messageLeafLabel(selected)">
             {{ messageLeafLabel(selected) }}
           </span>
@@ -420,26 +418,6 @@ function onSaveConfig(config: SessionConfig) {
 .selection-bar.muted {
   color: var(--muted);
   font-size: 12px;
-}
-
-.arr {
-  width: 18px;
-  height: 18px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  flex-shrink: 0;
-}
-
-.arr-h2e {
-  color: var(--arr-h2e-fg);
-  background: var(--arr-h2e-bg);
-}
-
-.arr-e2h {
-  color: var(--arr-e2h-fg);
-  background: var(--arr-e2h-bg);
 }
 
 .sel-label {

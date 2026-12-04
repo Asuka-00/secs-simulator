@@ -16,6 +16,15 @@ export interface BranchClause {
   path?: string;
   op: BranchOp;
   value: string;
+  /** Picked field name, shown on the node and in the run log. */
+  label?: string;
+}
+
+export interface BranchCase {
+  /** Outlet handle id; "then" for the first route of older flows. */
+  id: string;
+  combinator: "and" | "or";
+  clauses: BranchClause[];
 }
 
 export interface TriggerData {
@@ -44,8 +53,10 @@ export interface WaitData {
 }
 
 export interface BranchData {
-  combinator: "and" | "or";
-  clauses: BranchClause[];
+  cases?: BranchCase[];
+  /** Legacy two-way form. */
+  combinator?: "and" | "or";
+  clauses?: BranchClause[];
 }
 
 export type FlowNodeData =

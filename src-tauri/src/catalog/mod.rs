@@ -20,8 +20,8 @@ use data_item::body_tree_to_sml;
 use smd::parse_smd_xml;
 
 /// Bundled example dictionary. New sessions load this by default.
-pub const DEFAULT_SMD_XML: &str = include_str!("../../../GEM300_E87_E82_Full.SMD");
-pub const DEFAULT_SMD_SOURCE: &str = "GEM300_E87_E82_Full.SMD";
+pub const DEFAULT_SMD_XML: &str = include_str!("../../../default.SMD");
+pub const DEFAULT_SMD_SOURCE: &str = "default.SMD";
 
 /// Shared live catalog for open runtime (hot-updatable).
 pub type SharedCatalog = Arc<Mutex<MessageCatalog>>;
@@ -33,7 +33,7 @@ pub fn new_shared_catalog(catalog: MessageCatalog) -> SharedCatalog {
 pub fn default_catalog() -> MessageCatalog {
     let mut cat = MessageCatalog::default();
     cat.import_smd(DEFAULT_SMD_XML, DEFAULT_SMD_SOURCE)
-        .expect("bundled GEM300_E87_E82_Full.SMD");
+        .expect("bundled default.SMD");
     cat
 }
 

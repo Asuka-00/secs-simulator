@@ -17,6 +17,7 @@ pub fn walk(
     mut delay: impl FnMut(u64),
     stopped: impl Fn() -> bool,
     mut progress: impl FnMut(&str, &str),
+    mut log: impl FnMut(String),
 ) -> AppResult<()> {
     let trigger = flow
         .trigger_node()
@@ -55,17 +56,35 @@ pub fn walk(
                 progress(&id, "ok");
                 current = flow.outgoing(&id, None).map(|e| e.target.clone());
             }
-            "send" => {
-                let data: SendData = node.parse()?;
-                match send(&data)? {
-                    Some(r) => {
-                        last_id = Some(id.clone());
-                        ctx.insert(id.clone(), r);
+            "send" | "wait" => {
+                let outcome = if node.node_type == "send" {
+                    send(&node.parse::<SendData>()?)
+                } else {
+                    wait(&node.parse::<WaitData>()?).map(Some)
+                };
+                current = match outcome {
+                    Ok(result) => {
+                        // None: no reply expected, so the previous result stays current
+                        if let Some(r) = result {
+                            last_id = Some(id.clone());
+                            ctx.insert(id.clone(), r);
+                        }
+                        progress(&id, "ok");
+                        flow.outgoing(&id, None).map(|e| e.target.clone())
                     }
-                    None => {}
-                }
-                progress(&id, "ok");
-                current = flow.outgoing(&id, None).map(|e| e.target.clone());
+                    Err(AppError::ReplyTimeout(why)) => {
+                        let Some(edge) = flow.outgoing(&id, Some("timeout")) else {
+                            return Err(AppError::ReplyTimeout(why));
+                        };
+                        // nothing arrived: later branches must not judge an older reply
+                        last_id = None;
+                        ctx.remove(&id);
+                        log(format!("{why} -> timeout outlet"));
+                        progress(&id, "else");
+                        Some(edge.target.clone())
+                    }
+                    Err(e) => return Err(e),
+                };
             }
             "delay" => {
                 let data: DelayData = node.parse().unwrap_or(DelayData { ms: 0 });
@@ -73,20 +92,12 @@ pub fn walk(
                 progress(&id, "ok");
                 current = flow.outgoing(&id, None).map(|e| e.target.clone());
             }
-            "wait" => {
-                let data: WaitData = node.parse()?;
-                let r = wait(&data)?;
-                last_id = Some(id.clone());
-                ctx.insert(id.clone(), r);
-                progress(&id, "ok");
-                current = flow.outgoing(&id, None).map(|e| e.target.clone());
-            }
             "branch" => {
                 let data: BranchData = node.parse()?;
-                let ok = eval_branch(&data, last_id.as_deref(), &ctx);
-                let handle = if ok { "then" } else { "else" };
-                progress(&id, if ok { "then" } else { "else" });
-                current = flow.outgoing(&id, Some(handle)).map(|e| e.target.clone());
+                let (handle, why) = eval_branch(&data, last_id.as_deref(), &ctx);
+                log(format!("branch: {why}"));
+                progress(&id, if handle == "else" { "else" } else { "then" });
+                current = flow.outgoing(&id, Some(&handle)).map(|e| e.target.clone());
             }
             other => {
                 return Err(AppError::Message(format!("unknown node type {other}")));
@@ -180,6 +191,7 @@ mod tests {
             |_| {},
             || false,
             |_, _| {},
+            |_| {},
         )
         .unwrap();
         assert_eq!(sent, vec![13, 17]);
@@ -200,6 +212,7 @@ mod tests {
             |_| {},
             || false,
             |_, _| {},
+            |_| {},
         )
         .unwrap();
         assert_eq!(sent, vec![13]);
@@ -228,9 +241,74 @@ mod tests {
             |_| {},
             || false,
             |_, _| {},
+            |_| {},
         )
         .unwrap_err();
         assert!(err.to_string().contains("128"), "{err}");
+    }
+
+    fn run(flow: &Flow, reply: impl Fn(i32) -> AppResult<Option<NodeResult>>) -> (AppResult<()>, Vec<i32>, Vec<String>) {
+        let (mut sent, mut logs) = (Vec::new(), Vec::new());
+        let result = walk(
+            flow,
+            None,
+            |s| {
+                sent.push(s.function.unwrap());
+                reply(s.function.unwrap())
+            },
+            |_| Err(AppError::ReplyTimeout("wait S6F11 timeout".into())),
+            |_| {},
+            || false,
+            |_, _| {},
+            |line| logs.push(line),
+        );
+        (result, sent, logs)
+    }
+
+    #[test]
+    fn timeout_takes_its_outlet_or_fails() {
+        let timed_out = |f: i32| match f {
+            13 => Err(AppError::ReplyTimeout("T3".into())),
+            _ => Ok(None),
+        };
+        let mut flow = online_flow();
+        let (result, sent, _) = run(&flow, timed_out);
+        assert!(matches!(result, Err(AppError::ReplyTimeout(_))));
+        assert_eq!(sent, vec![13]);
+
+        flow.nodes.push(node("s1", "send", serde_json::json!({"stream":1,"function":1})));
+        flow.edges.push(edge("e4", "s13", "s1", Some("timeout")));
+        let (result, sent, logs) = run(&flow, timed_out);
+        result.unwrap();
+        assert_eq!(sent, vec![13, 1]);
+        assert!(logs[0].contains("timeout outlet"), "{logs:?}");
+    }
+
+    #[test]
+    fn wait_timeout_takes_its_outlet() {
+        let mut flow = online_flow();
+        flow.nodes = vec![
+            node("t1", "trigger", serde_json::json!({"kind":"manual"})),
+            node("w", "wait", serde_json::json!({"stream":6,"function":11})),
+            node("s", "send", serde_json::json!({"stream":1,"function":1})),
+        ];
+        flow.edges = vec![edge("e1", "t1", "w", None), edge("e2", "w", "s", Some("timeout"))];
+        let (result, sent, _) = run(&flow, |_| Ok(None));
+        result.unwrap();
+        assert_eq!(sent, vec![1]);
+    }
+
+    #[test]
+    fn multiway_branch_routes_by_case() {
+        let mut flow = online_flow();
+        let case = |id: &str, v: &str| serde_json::json!({"id":id,"clauses":[{"field":"bodyPath","path":".","op":"eq","value":v}]});
+        flow.nodes[2] = node("br", "branch", serde_json::json!({"cases":[case("then","0"), case("c2","1")]}));
+        flow.nodes.push(node("s1", "send", serde_json::json!({"stream":1,"function":1})));
+        flow.edges.push(edge("e4", "br", "s1", Some("c2")));
+        let (result, sent, logs) = run(&flow, |_| Ok(Some(commack(1))));
+        result.unwrap();
+        assert_eq!(sent, vec![13, 1]);
+        assert!(logs.iter().any(|l| l.ends_with("-> #2")), "{logs:?}");
     }
 
     #[test]

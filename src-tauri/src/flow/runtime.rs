@@ -17,7 +17,7 @@ use crate::session::log::LogEntry;
 use crate::session::runtime::{emit_session_event, push_log, SessionEvent};
 use crate::session::{SessionManager, SharedSessionManager};
 
-use super::eval::{compact_sml, NodeResult};
+use super::eval::NodeResult;
 use super::model::{Flow, SendData, WaitData};
 use super::walk::walk;
 
@@ -206,6 +206,12 @@ impl FlowRuntime {
                 let rs = Arc::clone(&run_stop);
                 move || gs.load(Ordering::SeqCst) || rs.load(Ordering::SeqCst)
             };
+            let log = {
+                let (mgr, app, sid, name) = (Arc::clone(&mgr), app.clone(), sid.clone(), fname.clone());
+                move |line: String| {
+                    push_log(&mgr, &app, &sid, LogEntry::system(format!("flow `{name}` {line}")));
+                }
+            };
             let result = walk(
                 &flow,
                 start,
@@ -234,6 +240,7 @@ impl FlowRuntime {
                         );
                     }
                 },
+                log,
             );
 
             if let Ok(mut g) = running.lock() {
@@ -325,7 +332,7 @@ fn wait_inbound(
         }
         let rem = deadline.saturating_duration_since(Instant::now());
         if rem.is_zero() {
-            return Err(AppError::Message(format!(
+            return Err(AppError::ReplyTimeout(format!(
                 "wait S{}F{} timeout",
                 wd.stream, wd.function
             )));
@@ -437,15 +444,7 @@ fn resolve_and_send(
     let stream = msg.stream;
     let function = msg.function;
     let wbit = msg.wait;
-    let sent_body = body.clone();
+    // Only a reply is judgeable; without one, branches must not read our own body.
     let reply = SessionManager::send_data(manager, session_id, stream, function, wbit, body)?;
-    Ok(Some(match reply {
-        Some(r) => NodeResult::from_hsms(&r),
-        None => NodeResult {
-            stream,
-            function,
-            sml: compact_sml(stream, function, &sent_body),
-            body: sent_body,
-        },
-    }))
+    Ok(reply.map(|r| NodeResult::from_hsms(&r)))
 }

@@ -17,49 +17,32 @@ export interface MsgTreeNode {
 }
 
 /**
- * Group key for the transaction tree.
- *
- * SMD often reuses the same PairName for many variants (e.g. 46× S6F11 events
- * all with PairName="S6F11"). The real title is in Description (ALARM_SET, …).
- * Collapse only true primary/secondary pairs that share the same Description.
+ * Order so each request is directly followed by its reply: stream, request function,
+ * who starts the transaction, then request before reply. Descriptions often differ
+ * between the two ("… Request" / "… Data"), so they only separate real variants:
+ * several messages sharing one SxFy and direction (e.g. S6F11 events).
  */
-function pairKey(m: PrefabMessage): string {
-  const base = m.pairName?.trim()
-    ? m.pairName.trim()
-    : (() => {
-        const f = m.function % 2 === 0 ? m.function - 1 : m.function;
-        return `S${m.stream}F${Math.max(0, f)}`;
-      })();
-  const variant = (m.description || "").trim();
-  // When Description is empty or equals SxFy/pair, do not invent extra keys.
-  if (!variant || variant === base || /^S\d+F\d+$/i.test(variant)) {
-    return base;
-  }
-  return `${base}::${variant}`;
-}
+function sortTransactions(messages: PrefabMessage[]): PrefabMessage[] {
+  const slot = (m: PrefabMessage) => `${m.stream}:${m.function}:${isHostToEquip(m.direction)}`;
+  const count = new Map<string, number>();
+  for (const m of messages) count.set(slot(m), (count.get(slot(m)) ?? 0) + 1);
 
-function sortKey(k: string): [number, number, string] {
-  const head = k.split("::")[0] ?? k;
-  const m = /^S(\d+)F(\d+)$/i.exec(head);
-  if (m) return [Number(m[1]), Number(m[2]), k];
-  return [999, 999, k];
-}
+  const request = (m: PrefabMessage) => m.function - (m.function % 2 === 0 ? 1 : 0);
+  // a reply travels against its request
+  const fromEquip = (m: PrefabMessage) =>
+    Number(isHostToEquip(m.direction) !== (m.function % 2 === 1));
+  const variant = (m: PrefabMessage) => (count.get(slot(m))! > 1 ? (m.description || "").trim() : "");
 
-function comparePair(a: string, b: string): number {
-  const [sa, fa, ka] = sortKey(a);
-  const [sb, fb, kb] = sortKey(b);
-  if (sa !== sb) return sa - sb;
-  if (fa !== fb) return fa - fb;
-  return ka.localeCompare(kb, undefined, { numeric: true, sensitivity: "base" });
-}
-
-function compareMsg(a: PrefabMessage, b: PrefabMessage): number {
-  if (a.stream !== b.stream) return a.stream - b.stream;
-  if (a.function !== b.function) return a.function - b.function;
-  // H->E before H<-E for stable order
-  const d = a.direction.localeCompare(b.direction);
-  if (d !== 0) return d;
-  return (a.description || "").localeCompare(b.description || "");
+  return messages
+    .slice()
+    .sort(
+      (a, b) =>
+        a.stream - b.stream ||
+        request(a) - request(b) ||
+        fromEquip(a) - fromEquip(b) ||
+        variant(a).localeCompare(variant(b), undefined, { numeric: true, sensitivity: "base" }) ||
+        a.function - b.function,
+    );
 }
 
 /** Display title: prefer Description when MessageName is just SxFy. */
@@ -99,21 +82,18 @@ export function messageLeafLabel(m: PrefabMessage): string {
   return title === sx ? sx : `${sx} ${title}`;
 }
 
-/** Flat list; primary / secondary of a pair stay adjacent. */
+/** Flat list; each request is followed by its reply. */
 export function buildMessageTree(messages: PrefabMessage[]): MsgTreeNode[] {
-  return messages
-    .slice()
-    .sort((a, b) => comparePair(pairKey(a), pairKey(b)) || compareMsg(a, b))
-    .map((m) => {
-      const bodyKids = bodyPreviewNodes(m);
-      return {
-        id: m.id,
-        kind: "message" as const,
-        label: messageLeafLabel(m),
-        message: m,
-        children: bodyKids.length ? bodyKids : undefined,
-      };
-    });
+  return sortTransactions(messages).map((m) => {
+    const bodyKids = bodyPreviewNodes(m);
+    return {
+      id: m.id,
+      kind: "message" as const,
+      label: messageLeafLabel(m),
+      message: m,
+      children: bodyKids.length ? bodyKids : undefined,
+    };
+  });
 }
 
 export function filterTree(nodes: MsgTreeNode[], q: string): MsgTreeNode[] {
@@ -127,7 +107,7 @@ export function filterTree(nodes: MsgTreeNode[], q: string): MsgTreeNode[] {
     const selfHit =
       n.label.toLowerCase().includes(query) ||
       (n.message &&
-        `${n.message.messageName} ${n.message.description} ${sxFy(n.message)} ${n.message.direction}`
+        `${n.message.messageName} ${n.message.description} ${sxFy(n.message)} ${n.message.direction} ${directionText(n.message.direction)}`
           .toLowerCase()
           .includes(query));
     const kids = (n.children ?? [])
@@ -140,6 +120,11 @@ export function filterTree(nodes: MsgTreeNode[], q: string): MsgTreeNode[] {
   };
 
   return nodes.map(filterNode).filter((x): x is MsgTreeNode => x !== null);
+}
+
+/** What lists show; data stores the equipment direction as "H<-E". */
+export function directionText(direction: string): "H->E" | "E->H" {
+  return isHostToEquip(direction) ? "H->E" : "E->H";
 }
 
 export function isHostToEquip(direction: string): boolean {

@@ -3,7 +3,7 @@
 use secs4rs::hsms::HsmsMessage;
 use secs4rs::secs2::Secs2;
 
-use super::model::{BranchClause, BranchData};
+use super::model::{BranchCase, BranchClause, BranchData};
 
 #[derive(Debug, Clone)]
 pub struct NodeResult {
@@ -74,9 +74,18 @@ pub fn field_value(result: &NodeResult, field: &str, path: Option<&str>) -> Opti
     }
 }
 
+/// Decimal or `0x` hex, since dictionaries write binary ACKs both ways.
+fn number(s: &str) -> Option<f64> {
+    let t = s.trim();
+    match t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+        Some(hex) => u64::from_str_radix(hex, 16).ok().map(|v| v as f64),
+        None => t.parse().ok(),
+    }
+}
+
 pub fn compare(op: &str, left: &str, right: &str) -> bool {
-    let ln = left.parse::<f64>().ok();
-    let rn = right.parse::<f64>().ok();
+    let ln = number(left);
+    let rn = number(right);
     match op {
         "ne" => {
             if let (Some(a), Some(b)) = (ln, rn) {
@@ -104,42 +113,85 @@ pub fn compare(op: &str, left: &str, right: &str) -> bool {
     }
 }
 
+/// Result of one condition plus a short explanation for the log.
 pub fn eval_clause(
     clause: &BranchClause,
     last_id: Option<&str>,
     ctx: &std::collections::HashMap<String, NodeResult>,
-) -> bool {
+) -> (bool, String) {
     let id = clause
         .node_id
         .as_deref()
         .filter(|s| !s.is_empty())
         .or(last_id);
-    let Some(id) = id else {
-        return false;
+    let Some(result) = id.and_then(|id| ctx.get(id)) else {
+        return (false, "no reply to check".into());
     };
-    let Some(result) = ctx.get(id) else {
-        return false;
-    };
+    let sx = result.sx_fy();
+    let name = clause
+        .label
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| match (clause.field.as_str(), clause.path.as_deref().unwrap_or("")) {
+            ("ack", _) | ("bodyPath", "") => "first value".to_string(),
+            ("bodyPath", path) => format!("[{path}]"),
+            (other, _) => other.to_string(),
+        });
     let Some(left) = field_value(result, &clause.field, clause.path.as_deref()) else {
-        return false;
+        return (false, format!("{sx} {name} not found"));
     };
-    compare(&clause.op, &left, &clause.value)
+    let ok = compare(&clause.op, &left, &clause.value);
+    let op = match clause.op.as_str() {
+        "ne" => "!=",
+        "gt" => ">",
+        "lt" => "<",
+        "contains" => "contains",
+        _ => "==",
+    };
+    let shown: String = left.chars().take(40).collect();
+    let mark = if ok { "yes" } else { "no" };
+    (ok, format!("{sx} {name}={shown} (want {op} {}: {mark})", clause.value))
 }
 
+/// First matching route wins. Returns the outlet handle and why it was taken.
 pub fn eval_branch(
     data: &BranchData,
     last_id: Option<&str>,
     ctx: &std::collections::HashMap<String, NodeResult>,
-) -> bool {
-    if data.clauses.is_empty() {
-        return true;
-    }
-    let or_mode = data.combinator.eq_ignore_ascii_case("or");
-    if or_mode {
-        data.clauses.iter().any(|c| eval_clause(c, last_id, ctx))
+) -> (String, String) {
+    let legacy;
+    let cases: &[BranchCase] = if data.cases.is_empty() {
+        legacy = [BranchCase {
+            id: "then".into(),
+            combinator: data.combinator.clone(),
+            clauses: data.clauses.clone(),
+        }];
+        &legacy
     } else {
-        data.clauses.iter().all(|c| eval_clause(c, last_id, ctx))
+        &data.cases
+    };
+    let mut tried = Vec::new();
+    for (index, case) in cases.iter().enumerate() {
+        let results: Vec<(bool, String)> = case
+            .clauses
+            .iter()
+            .map(|c| eval_clause(c, last_id, ctx))
+            .collect();
+        let hit = if results.is_empty() {
+            true
+        } else if case.combinator.eq_ignore_ascii_case("or") {
+            results.iter().any(|r| r.0)
+        } else {
+            results.iter().all(|r| r.0)
+        };
+        let why: Vec<String> = results.into_iter().map(|r| r.1).collect();
+        if hit {
+            return (case.id.clone(), format!("{} -> #{}", why.join(", "), index + 1));
+        }
+        tried.extend(why);
     }
+    ("else".into(), format!("{} -> else", tried.join(", ")))
 }
 
 pub fn compact_sml(stream: i32, function: i32, body: &Secs2) -> String {
@@ -199,47 +251,64 @@ mod tests {
         assert_eq!(first_ack_value(&item).as_deref(), Some("SIM"));
     }
 
+    fn clause(op: &str, value: &str) -> BranchClause {
+        BranchClause {
+            node_id: Some("s1".into()),
+            field: "ack".into(),
+            path: None,
+            op: op.into(),
+            value: value.into(),
+            label: Some("COMMACK".into()),
+        }
+    }
+
+    fn two_way(combinator: &str, clauses: Vec<BranchClause>) -> BranchData {
+        BranchData {
+            combinator: combinator.into(),
+            clauses,
+            cases: vec![],
+        }
+    }
+
     #[test]
     fn branch_and_or() {
         let mut ctx = std::collections::HashMap::new();
         ctx.insert("s1".into(), commack(0));
-        let ok = BranchClause {
-            node_id: Some("s1".into()),
-            field: "ack".into(),
-            path: None,
-            op: "eq".into(),
-            value: "0".into(),
+        let (ok, bad) = (clause("eq", "0"), clause("eq", "1"));
+        assert_eq!(eval_branch(&two_way("and", vec![ok.clone()]), None, &ctx).0, "then");
+        assert_eq!(eval_branch(&two_way("and", vec![ok.clone(), bad.clone()]), None, &ctx).0, "else");
+        assert_eq!(eval_branch(&two_way("or", vec![ok, bad]), None, &ctx).0, "then");
+    }
+
+    #[test]
+    fn branch_multiway_takes_first_match_and_explains() {
+        let mut ctx = std::collections::HashMap::new();
+        ctx.insert("s1".into(), commack(2));
+        let case = |id: &str, value: &str| BranchCase {
+            id: id.into(),
+            combinator: "and".into(),
+            clauses: vec![clause("eq", value)],
         };
-        let bad = BranchClause {
-            node_id: Some("s1".into()),
-            field: "ack".into(),
-            path: None,
-            op: "eq".into(),
-            value: "1".into(),
-        };
-        assert!(eval_branch(
-            &BranchData {
-                combinator: "and".into(),
-                clauses: vec![ok.clone()],
-            },
-            None,
-            &ctx
-        ));
-        assert!(!eval_branch(
-            &BranchData {
-                combinator: "and".into(),
-                clauses: vec![ok.clone(), bad.clone()],
-            },
-            None,
-            &ctx
-        ));
-        assert!(eval_branch(
-            &BranchData {
-                combinator: "or".into(),
-                clauses: vec![ok, bad],
-            },
-            None,
-            &ctx
-        ));
+        let mut data = two_way("and", vec![]);
+        data.cases = vec![case("a", "0"), case("b", "0x02"), case("c", "2")];
+        let (handle, why) = eval_branch(&data, None, &ctx);
+        assert_eq!(handle, "b");
+        assert!(why.contains("COMMACK=2") && why.ends_with("-> #2"), "{why}");
+        data.cases = vec![case("a", "0")];
+        assert_eq!(eval_branch(&data, None, &ctx).0, "else");
+        let mut unnamed = clause("eq", "2");
+        unnamed.label = None;
+        assert!(eval_clause(&unnamed, None, &ctx).1.contains("first value=2"));
+        // nothing received yet: say so instead of silently taking else
+        let (handle, why) = eval_branch(&data, None, &std::collections::HashMap::new());
+        assert_eq!(handle, "else");
+        assert!(why.contains("no reply to check"), "{why}");
+    }
+
+    #[test]
+    fn body_path_root_and_missing() {
+        let r = commack(0);
+        assert_eq!(field_value(&r, "bodyPath", Some(".")).as_deref(), Some("0"));
+        assert_eq!(field_value(&r, "bodyPath", Some("9.9")), None);
     }
 }

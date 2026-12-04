@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
-import type { BranchClause, FlowNodeType } from "../../types/flow";
+import type { FlowNodeType } from "../../types/flow";
+import type { PrefabMessage } from "../../types/session";
+import { expectsReply } from "../../utils/flowBranch";
+import FlowBranchEditor from "./FlowBranchEditor.vue";
 
 interface InspNode {
   id: string;
@@ -19,12 +22,14 @@ const props = defineProps<{
   node: InspNode | null;
   edge?: InspEdge | null;
   ancestors: InspNode[];
+  catalog: PrefabMessage[];
 }>();
 
 const emit = defineEmits<{
   patch: [data: Record<string, unknown>];
   remove: [];
   removeEdge: [];
+  removeOutlet: [handle: string];
 }>();
 
 const { t } = useI18n();
@@ -34,38 +39,6 @@ const ty = computed(() => (props.node?.type ?? "") as FlowNodeType | "");
 function set(key: string, value: unknown) {
   if (!props.node) return;
   emit("patch", { ...props.node.data, [key]: value });
-}
-
-const clauses = computed<BranchClause[]>(() => {
-  const raw = props.node?.data?.clauses;
-  return Array.isArray(raw) ? (raw as BranchClause[]) : [];
-});
-
-function patchClause(i: number, next: BranchClause) {
-  const list = clauses.value.slice();
-  list[i] = next;
-  set("clauses", list);
-}
-
-function addClause() {
-  set("clauses", [
-    ...clauses.value,
-    { field: "ack", op: "eq", value: "0" } satisfies BranchClause,
-  ]);
-}
-
-function rmClause(i: number) {
-  set(
-    "clauses",
-    clauses.value.filter((_, idx) => idx !== i),
-  );
-}
-
-function ancestorLabel(n: InspNode): string {
-  const d = n.data as { messageName?: string; stream?: number; function?: number };
-  const sx =
-    d.stream != null && d.function != null ? `S${d.stream}F${d.function}` : n.type;
-  return `${sx} (${n.id.slice(0, 6)})`;
 }
 </script>
 
@@ -153,6 +126,9 @@ function ancestorLabel(n: InspNode): string {
             <span v-if="node.data.messageName"> · {{ node.data.messageName }}</span>
           </div>
         </div>
+        <div class="hint">
+          {{ expectsReply(node.data, catalog) ? t("flow.sendTimeoutHint") : t("flow.noReplyHint") }}
+        </div>
       </template>
 
       <template v-else-if="ty === 'delay'">
@@ -168,6 +144,8 @@ function ancestorLabel(n: InspNode): string {
 
       <template v-else-if="ty === 'wait'">
         <div class="row">
+          <label class="field">
+          {{ "Stream" }}
           <el-input-number
             :model-value="(node.data.stream as number) ?? 1"
             size="small"
@@ -176,6 +154,9 @@ function ancestorLabel(n: InspNode): string {
             controls-position="right"
             @change="(v: number | undefined) => set('stream', v ?? 1)"
           />
+        </label>
+          <label class="field">
+          {{ "Function" }}
           <el-input-number
             :model-value="(node.data.function as number) ?? 1"
             size="small"
@@ -184,8 +165,11 @@ function ancestorLabel(n: InspNode): string {
             controls-position="right"
             @change="(v: number | undefined) => set('function', v ?? 1)"
           />
+        </label>
         </div>
-        <el-input-number
+        <label class="field">
+          {{ t("flow.timeoutMs") }}
+          <el-input-number
           :model-value="(node.data.timeoutMs as number) ?? 45000"
           size="small"
           :min="100"
@@ -193,72 +177,17 @@ function ancestorLabel(n: InspNode): string {
           controls-position="right"
           @change="(v: number | undefined) => set('timeoutMs', v ?? 45000)"
         />
+        </label>
       </template>
 
-      <template v-else-if="ty === 'branch'">
-        <el-select
-          :model-value="(node.data.combinator as string) ?? 'and'"
-          size="small"
-          @change="(v: string) => set('combinator', v)"
-        >
-          <el-option label="AND" value="and" />
-          <el-option label="OR" value="or" />
-        </el-select>
-        <div v-for="(c, i) in clauses" :key="i" class="clause">
-          <el-select
-            :model-value="c.nodeId ?? ''"
-            size="small"
-            clearable
-            :placeholder="t('flow.lastResult')"
-            @change="(v: string) => patchClause(i, { ...c, nodeId: v || undefined })"
-          >
-            <el-option
-              v-for="a in ancestors"
-              :key="a.id"
-              :label="ancestorLabel(a)"
-              :value="a.id"
-            />
-          </el-select>
-          <el-select
-            :model-value="c.field"
-            size="small"
-            @change="(v: BranchClause['field']) => patchClause(i, { ...c, field: v })"
-          >
-            <el-option label="ACK" value="ack" />
-            <el-option label="SxFy" value="sxFy" />
-            <el-option :label="t('flow.bodyPath')" value="bodyPath" />
-            <el-option label="SML" value="sml" />
-          </el-select>
-          <el-input
-            v-if="c.field === 'bodyPath'"
-            :model-value="c.path ?? ''"
-            size="small"
-            placeholder="0.1"
-            @input="(v: string) => patchClause(i, { ...c, path: v })"
-          />
-          <div class="row">
-            <el-select
-              :model-value="c.op"
-              size="small"
-              style="width: 90px"
-              @change="(v: BranchClause['op']) => patchClause(i, { ...c, op: v })"
-            >
-              <el-option label="=" value="eq" />
-              <el-option label="≠" value="ne" />
-              <el-option label=">" value="gt" />
-              <el-option label="<" value="lt" />
-              <el-option :label="t('flow.contains')" value="contains" />
-            </el-select>
-            <el-input
-              :model-value="c.value"
-              size="small"
-              @input="(v: string) => patchClause(i, { ...c, value: v })"
-            />
-          </div>
-          <el-button size="small" text type="danger" @click="rmClause(i)">×</el-button>
-        </div>
-        <el-button size="small" @click="addClause">{{ t("flow.addClause") }}</el-button>
-      </template>
+      <FlowBranchEditor
+        v-else-if="ty === 'branch'"
+        :data="node.data"
+        :ancestors="ancestors"
+        :catalog="catalog"
+        @patch="(d) => emit('patch', d)"
+        @remove-outlet="(h) => emit('removeOutlet', h)"
+      />
     </template>
     <div v-else class="empty">{{ t("flow.inspHint") }}</div>
   </div>
@@ -294,17 +223,20 @@ function ancestorLabel(n: InspNode): string {
   gap: 6px;
 }
 
-.mono {
-  font-family: var(--font-mono);
+.field {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
 }
 
-.clause {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
+.field .el-input-number {
+  width: 100%;
+}
+
+.mono {
+  font-family: var(--font-mono);
 }
 
 .send-drop {

@@ -136,6 +136,9 @@ pub struct BranchClause {
     pub op: String,
     #[serde(default)]
     pub value: String,
+    /// Field name picked in the UI; only used to explain the result in the log.
+    #[serde(default)]
+    pub label: Option<String>,
 }
 
 fn default_field() -> String {
@@ -148,6 +151,20 @@ fn default_op() -> String {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BranchData {
+    #[serde(default = "default_and")]
+    pub combinator: String,
+    #[serde(default)]
+    pub clauses: Vec<BranchClause>,
+    /// Ordered routes; empty means the legacy two-way `then` / `else` form above.
+    #[serde(default)]
+    pub cases: Vec<BranchCase>,
+}
+
+/// One route of a branch; `id` is the outlet handle.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchCase {
+    pub id: String,
     #[serde(default = "default_and")]
     pub combinator: String,
     #[serde(default)]

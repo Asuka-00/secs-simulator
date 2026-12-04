@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, markRaw, nextTick, onMounted, ref, watch } from "vue";
+import { computed, markRaw, nextTick, onMounted, provide, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { invoke } from "@tauri-apps/api/core";
@@ -14,8 +14,11 @@ import { FLOW_DND } from "../../types/flow";
 import type { PrefabMessage } from "../../types/session";
 import { useSessionStore } from "../../stores/session";
 import { sxFy } from "../../types/session";
+import { directionText } from "../../utils/messageTree";
+import DirectionMark from "../DirectionMark.vue";
 import { blankFlow, buildPreset, type PresetKind } from "./presets";
 import FlowInspector from "./FlowInspector.vue";
+import { branchSources, labelFirstValues, newClause } from "../../utils/flowBranch";
 import TriggerNode from "./nodes/TriggerNode.vue";
 import SendNode from "./nodes/SendNode.vue";
 import DelayNode from "./nodes/DelayNode.vue";
@@ -29,6 +32,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ persist: [] }>();
+provide("flowCatalog", computed(() => props.catalog));
 const { t } = useI18n();
 const store = useSessionStore();
 
@@ -107,26 +111,11 @@ function mapErr(e: unknown): string {
   return s;
 }
 
-const ancestors = computed(() => {
-  const cur = selected.value;
-  if (!cur || cur.type !== "branch") return [];
-  const seen = new Set<string>();
-  const q = [cur.id];
-  const out: any[] = [];
-  while (q.length) {
-    const id = q.pop()!;
-    for (const e of edges.value.filter((x) => x.target === id)) {
-      if (seen.has(e.source)) continue;
-      seen.add(e.source);
-      const n = nodes.value.find((x) => x.id === e.source);
-      if (n && ["send", "wait", "trigger"].includes(n.type ?? "")) {
-        out.push(n);
-      }
-      q.push(e.source);
-    }
-  }
-  return out;
-});
+const ancestors = computed(() =>
+  selected.value?.type === "branch"
+    ? branchSources(selected.value.id, nodes.value, edges.value, props.catalog)
+    : [],
+);
 
 const paletteTypes = computed(() => [
   { type: "trigger" as const, label: t("flow.nodeTrigger") },
@@ -143,9 +132,10 @@ const paletteMsgs = computed(() => {
     return (
       sxFy(m).toLowerCase().includes(q) ||
       (m.messageName || "").toLowerCase().includes(q) ||
-      (m.description || "").toLowerCase().includes(q)
+      (m.description || "").toLowerCase().includes(q) ||
+      directionText(m.direction).toLowerCase().includes(q)
     );
-  }).slice(0, 80);
+  });
 });
 
 function toPersist(): FlowDef[] {
@@ -158,7 +148,14 @@ function toPersist(): FlowDef[] {
             id: n.id,
             type: (n.type ?? "send") as FlowNodeType,
             position: n.position,
-            data: { ...(n.data as Record<string, unknown>) },
+            data:
+              n.type === "branch"
+                ? labelFirstValues(
+                    n.data,
+                    branchSources(n.id, nodes.value, edges.value, props.catalog),
+                    props.catalog,
+                  )
+                : { ...(n.data as Record<string, unknown>) },
           })),
           edges: edges.value.map((e) => ({
             id: e.id,
@@ -435,7 +432,7 @@ function nodeData(type: FlowNodeType): Record<string, unknown> {
   if (type === "delay") return { ms: 1000 };
   if (type === "wait") return { stream: 1, function: 1, timeoutMs: 45000 };
   if (type === "branch") {
-    return { combinator: "and", clauses: [{ field: "ack", op: "eq", value: "0" }] };
+    return { cases: [{ id: "then", combinator: "and", clauses: [newClause()] }] };
   }
   return {};
 }
@@ -509,6 +506,12 @@ function removeNode() {
   if (!id) return;
   nodes.value = nodes.value.filter((n) => n.id !== id);
   edges.value = edges.value.filter((e) => e.source !== id && e.target !== id);
+}
+
+function removeOutlet(handle: string) {
+  const id = selected.value?.id;
+  if (!id) return;
+  edges.value = edges.value.filter((e) => e.source !== id || e.sourceHandle !== handle);
 }
 
 function removeEdge() {
@@ -604,8 +607,9 @@ function onEdgeClick() {
             @dragend="endDrag"
             @click="addSend({ kind: 'send', messageId: m.id, stream: m.stream, function: m.function, direction: m.direction, messageName: m.messageName })"
           >
+            <DirectionMark :direction="m.direction" />
             <span class="sf">{{ sxFy(m) }}</span>
-            <span class="mn">{{ m.messageName }}</span>
+            <span class="mn" :title="m.messageName">{{ m.messageName }}</span>
           </div>
         </div>
       </aside>
@@ -631,6 +635,8 @@ function onEdgeClick() {
           :node="selected"
           :edge="selectedEdge"
           :ancestors="ancestors"
+          :catalog="catalog"
+          @remove-outlet="removeOutlet"
           @patch="patchNode"
           @remove="removeNode"
           @remove-edge="removeEdge"
@@ -678,7 +684,7 @@ function onEdgeClick() {
 
 .body {
   display: grid;
-  grid-template-columns: 180px minmax(0, 1fr) 240px;
+  grid-template-columns: 220px minmax(0, 1fr) 260px;
   min-height: 0;
 }
 
@@ -688,6 +694,16 @@ function onEdgeClick() {
   min-height: 0;
   overflow: auto;
   background: var(--panel);
+}
+
+/* nodes and filter stay put; only the message list scrolls (whole column on very short windows) */
+.pal {
+  display: flex;
+  flex-direction: column;
+}
+
+.pal > * {
+  flex-shrink: 0;
 }
 
 .side {
@@ -723,7 +739,10 @@ function onEdgeClick() {
   user-select: none;
 }
 
-.msgs {
+.pal > .msgs {
+  flex: 1 0 0;
+  min-height: 120px;
+  overflow: auto;
   padding: 4px 6px 8px;
 }
 
@@ -740,6 +759,7 @@ function onEdgeClick() {
 }
 
 .sf {
+  flex-shrink: 0;
   color: var(--sf-color);
   font-family: var(--font-mono);
 }
@@ -816,9 +836,31 @@ function onEdgeClick() {
 }
 
 .canvas :deep(.fn .handles) {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 6px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin: 6px -10px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.canvas :deep(.fn .handles span) {
+  padding: 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.canvas :deep(.fn.timed) {
+  padding-right: 48px;
+}
+
+.canvas :deep(.fn .timeout-tag) {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
   font-size: 12px;
   color: var(--muted);
 }

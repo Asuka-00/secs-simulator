@@ -11,11 +11,13 @@ const sx = computed(() => `S${props.data.stream ?? "?"}F${props.data.function ??
 </script>
 
 <template>
-  <div class="fn wait" @dragover.prevent>
+  <div class="fn wait timed" @dragover.prevent>
     <Handle type="target" :position="Position.Top" />
     <div class="k">{{ t("flow.nodeWait") }}</div>
     <div class="v">{{ sx }}</div>
     <div class="sub">{{ data.timeoutMs ?? 45000 }} ms</div>
     <Handle type="source" :position="Position.Bottom" />
+    <span class="timeout-tag">{{ t("flow.timeout") }}</span>
+    <Handle id="timeout" type="source" :position="Position.Right" />
   </div>
 </template>
