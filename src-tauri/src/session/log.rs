@@ -33,6 +33,8 @@ pub struct LogEntry {
     pub session: Option<i32>,
     pub summary: String,
     pub sml: Option<String>,
+    /// The same message written so it can be pasted back and sent.
+    pub source: Option<String>,
     pub hex: Option<String>,
 }
 
@@ -49,6 +51,7 @@ impl LogEntry {
             session: None,
             summary: summary.into(),
             sml: None,
+            source: None,
             hex: None,
         }
     }
@@ -78,6 +81,10 @@ impl LogEntry {
             None
         };
 
+        let source = is_data
+            .then(|| crate::sml_bridge::to_sml(msg.get_stream(), msg.get_function(), msg.wbit(), msg.secs2()))
+            .flatten();
+
         let hex = encode_frame(msg)
             .ok()
             .map(|b| hex_encode(&b));
@@ -93,6 +100,7 @@ impl LogEntry {
             session: Some(msg.session_id()),
             summary,
             sml,
+            source,
             hex,
         }
     }

@@ -63,6 +63,8 @@ impl Session {
 pub struct SessionManager {
     sessions: HashMap<String, Session>,
     settings: AppSettings,
+    /// Set at startup when the state file could not be used as it was.
+    pub load_notice: Option<crate::persistence::LoadNotice>,
 }
 
 impl SessionManager {
@@ -70,6 +72,7 @@ impl SessionManager {
         Self {
             sessions: HashMap::new(),
             settings: AppSettings::default(),
+            load_notice: None,
         }
     }
 
@@ -138,6 +141,10 @@ impl SessionManager {
 
     pub fn import_scenario(&mut self, scenario: ScenarioFile) -> AppResult<usize> {
         let n = scenario.sessions.len();
+        // any JSON object parses; importing nothing would wipe every session
+        if n == 0 {
+            return Err(AppError::Message("the file has no sessions".into()));
+        }
         self.restore_snapshot(AppPersistState {
             version: scenario.version,
             settings: self.settings.clone(),
@@ -239,7 +246,7 @@ impl SessionManager {
         session.catalog = catalog.clone();
         if let Some(rt) = session.runtime.as_ref() {
             if let Ok(mut c) = rt.catalog.lock() {
-                *c = catalog;
+                *c = Arc::new(catalog);
             }
         }
         Ok(())
@@ -255,7 +262,7 @@ impl SessionManager {
         let cat = session.catalog.clone();
         if let Some(rt) = session.runtime.as_ref() {
             if let Ok(mut c) = rt.catalog.lock() {
-                *c = cat.clone();
+                *c = Arc::new(cat.clone());
             }
         }
         Ok(cat)
@@ -270,7 +277,7 @@ impl SessionManager {
         let cat = session.catalog.clone();
         if let Some(rt) = session.runtime.as_ref() {
             if let Ok(mut c) = rt.catalog.lock() {
-                *c = cat.clone();
+                *c = Arc::new(cat.clone());
             }
         }
         Ok(cat)
@@ -290,7 +297,7 @@ impl SessionManager {
         let cat = session.catalog.clone();
         if let Some(rt) = session.runtime.as_ref() {
             if let Ok(mut c) = rt.catalog.lock() {
-                *c = cat.clone();
+                *c = Arc::new(cat.clone());
             }
         }
         Ok((n, cat))
@@ -715,6 +722,16 @@ mod tests {
     }
 
     #[test]
+    fn importing_a_file_without_sessions_keeps_the_current_ones() {
+        let manager = new_shared();
+        let mut g = manager.lock().unwrap();
+        g.create(None);
+        let empty = crate::persistence::scenario_from_json("{}").unwrap();
+        assert!(g.import_scenario(empty).is_err());
+        assert_eq!(g.list().len(), 1);
+    }
+
+    #[test]
     fn restore_snapshot_replaces_sessions() {
         use crate::persistence::{AppPersistState, AppSettings, SessionSnapshot};
 
@@ -981,6 +998,30 @@ mod tests {
             thread::sleep(Duration::from_millis(50));
         }
         assert!(ok, "S2F17 SML send not visible in Tx/Rx logs");
+
+        // "Copy SML" from the log sends the very same message again.
+        let received = |m: &SharedSessionManager| -> Vec<(Option<String>, Option<String>)> {
+            let g = m.lock().unwrap();
+            let log = g.get_logs(&equip_id).unwrap();
+            log.into_iter()
+                .filter(|e| e.stream == Some(2) && e.function == Some(17))
+                .map(|e| (e.source, e.sml))
+                .collect()
+        };
+        let text = r#"S2F17 <L <B 0x10 0xFF> <U4 1 2> <A "say " 0x22 "hi" 0x22>>."#;
+        SessionManager::send_sml(&manager, &host_id, text).unwrap();
+        let wait_for = |n: usize| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(3);
+            while received(&manager).len() < n && std::time::Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(50));
+            }
+        };
+        wait_for(2);
+        let copied = received(&manager)[1].0.clone().expect("copyable SML");
+        SessionManager::send_sml(&manager, &host_id, &copied).unwrap();
+        wait_for(3);
+        let all = received(&manager);
+        assert_eq!(all[2], all[1], "{copied}");
 
         SessionManager::close_session(&manager, &host_id, None).unwrap();
         SessionManager::close_session(&manager, &equip_id, None).unwrap();

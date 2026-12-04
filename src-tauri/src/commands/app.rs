@@ -4,12 +4,31 @@ use tauri::AppHandle;
 
 use crate::error::AppResult;
 use crate::persistence::{
-    load_app_state, save_app_state, AppPersistState, AppSettings,
+    load_app_state, save_app_state, AppPersistState, AppSettings, LoadNotice,
 };
 use crate::session::SharedSessionManager;
 
 fn lock_err(e: impl ToString) -> crate::error::AppError {
     crate::error::AppError::Message(e.to_string())
+}
+
+/// Write the in-memory state, unless that would overwrite a file we could not read.
+fn save(app: &AppHandle, manager: &SharedSessionManager) -> AppResult<()> {
+    let state = {
+        let guard = manager.lock().map_err(lock_err)?;
+        if let Some(n) = guard.load_notice.as_ref().filter(|n| n.kind == "blocked") {
+            return Err(lock_err(format!("saving is off, {} could not be read", n.path)));
+        }
+        guard.snapshot()
+    };
+    save_app_state(app, &state)
+}
+
+#[tauri::command]
+pub fn app_load_notice(
+    manager: tauri::State<'_, SharedSessionManager>,
+) -> AppResult<Option<LoadNotice>> {
+    Ok(manager.lock().map_err(lock_err)?.load_notice.clone())
 }
 
 #[tauri::command]
@@ -31,12 +50,7 @@ pub fn app_set_settings(
         guard.set_settings(settings);
     }
     // Persist immediately.
-    let state = {
-        let guard = manager.lock().map_err(lock_err)?;
-        guard.snapshot()
-    };
-    save_app_state(&app, &state)?;
-    Ok(())
+    save(&app, &manager)
 }
 
 /// Save full app state (settings + sessions) to app_data_dir.
@@ -45,11 +59,7 @@ pub fn app_save_state(
     app: AppHandle,
     manager: tauri::State<'_, SharedSessionManager>,
 ) -> AppResult<()> {
-    let state = {
-        let guard = manager.lock().map_err(lock_err)?;
-        guard.snapshot()
-    };
-    save_app_state(&app, &state)
+    save(&app, &manager)
 }
 
 /// Load app state from disk into memory (requires no open sessions).

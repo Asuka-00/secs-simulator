@@ -531,16 +531,19 @@ fn resolve_and_send(
     handled: &[HsmsMessage],
     inbox: &Inbox,
 ) -> AppResult<Option<NodeResult>> {
-    let (role, cat, clock) = {
+    // only the message being sent is copied out, not the whole catalog
+    let (msg, clock) = {
         let g = manager
             .lock()
             .map_err(|e| AppError::Message(e.to_string()))?;
         let s = g
             .session_ref(session_id)
             .ok_or_else(|| AppError::Message("session not found".into()))?;
-        (s.config.role.clone(), s.catalog.clone(), s.config.clock_type.clone())
+        (
+            resolve_send(&s.catalog, &s.config.role, data)?,
+            s.config.clock_type.clone(),
+        )
     };
-    let msg = resolve_send(&cat, &role, data)?;
     let now = clock_text(&clock, chrono::Local::now().naive_local());
     let values: Vec<(&str, &str)> = data
         .sets

@@ -25,10 +25,12 @@ pub const DEFAULT_SMD_XML: &str = include_str!("../../../default.SMD");
 pub const DEFAULT_SMD_SOURCE: &str = "default.SMD";
 
 /// Shared live catalog for open runtime (hot-updatable).
-pub type SharedCatalog = Arc<Mutex<MessageCatalog>>;
+/// Live copy the receive path reads: cloning it is a pointer bump, so no lock is
+/// held while replying and nothing is copied per message.
+pub type SharedCatalog = Arc<Mutex<Arc<MessageCatalog>>>;
 
 pub fn new_shared_catalog(catalog: MessageCatalog) -> SharedCatalog {
-    Arc::new(Mutex::new(catalog))
+    Arc::new(Mutex::new(Arc::new(catalog)))
 }
 
 pub fn default_catalog() -> MessageCatalog {

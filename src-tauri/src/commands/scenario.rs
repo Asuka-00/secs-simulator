@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::error::AppResult;
 use crate::persistence::{
@@ -23,6 +23,23 @@ pub fn scenario_export(
     let guard = manager.lock().map_err(lock_err)?;
     let sc = guard.to_scenario(name.unwrap_or_else(|| "secs-scenario".into()));
     scenario_to_json(&sc)
+}
+
+/// Write every session to a new file in the Downloads folder and return its path.
+#[tauri::command]
+pub fn scenario_save(
+    app: AppHandle,
+    manager: tauri::State<'_, SharedSessionManager>,
+) -> AppResult<String> {
+    let scenario = manager.lock().map_err(lock_err)?.to_scenario("secs-scenario");
+    let name = format!(
+        "secs-{}.{}",
+        chrono::Local::now().format("%Y%m%d-%H%M%S%.3f"),
+        crate::persistence::SCENARIO_EXT
+    );
+    let path = app.path().download_dir().map_err(lock_err)?.join(name);
+    write_scenario_file(&path, &scenario)?;
+    Ok(path.display().to_string())
 }
 
 /// Import scenario from JSON string (replaces all sessions; none may be open).

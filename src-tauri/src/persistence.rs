@@ -1,6 +1,7 @@
 //! App data dir persistence & scenario import/export.
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -130,8 +131,75 @@ pub fn save_state_to(path: &Path, state: &AppPersistState) -> AppResult<()> {
     }
     let json = serde_json::to_string_pretty(state)
         .map_err(|e| AppError::Message(format!("serialize state: {e}")))?;
-    fs::write(path, json).map_err(|e| AppError::Message(format!("write state: {e}")))?;
-    Ok(())
+    let io = |e: std::io::Error| AppError::Message(format!("write state: {e}"));
+    // write beside, then rename: a crash leaves the old file or the new one, never half
+    let tmp = path.with_extension("json.tmp");
+    let mut file = fs::File::create(&tmp).map_err(io)?;
+    file.write_all(json.as_bytes()).map_err(io)?;
+    file.sync_all().map_err(io)?;
+    drop(file);
+    if path.exists() {
+        fs::copy(path, backup_path(path)).map_err(io)?;
+    }
+    fs::rename(&tmp, path).map_err(io)
+}
+
+/// The previous successful save.
+fn backup_path(path: &Path) -> PathBuf {
+    path.with_extension("json.bak")
+}
+
+/// What happened to the state file at startup, so the user can be told.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadNotice {
+    /// `restored` from backup, `reset` to empty, or `blocked`: file left alone, saving off.
+    pub kind: &'static str,
+    /// Where the damaged file was kept, or the file that could not be touched.
+    pub path: String,
+    pub error: String,
+}
+
+/// Startup load that never loses a file it cannot use: a damaged one is set aside
+/// and the backup takes its place; after `blocked` the caller must not save.
+pub fn load_or_recover(path: &Path) -> (AppPersistState, Option<LoadNotice>) {
+    let notice = |kind, at: &Path, error: String| {
+        Some(LoadNotice {
+            kind,
+            path: at.display().to_string(),
+            error,
+        })
+    };
+    if !path.exists() {
+        return (AppPersistState::default(), None);
+    }
+    let raw = match fs::read_to_string(path) {
+        Ok(raw) => raw,
+        // not valid UTF-8 means damaged; anything else may be temporary
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => String::new(),
+        Err(e) => return (AppPersistState::default(), notice("blocked", path, e.to_string())),
+    };
+    let error = match serde_json::from_str(&raw) {
+        Ok(state) => return (state, None),
+        Err(e) => e.to_string(),
+    };
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let aside = path.with_extension(format!("damaged-{stamp}.json"));
+    if let Err(e) = fs::rename(path, &aside) {
+        return (AppPersistState::default(), notice("blocked", path, e.to_string()));
+    }
+    let backup = backup_path(path);
+    match load_state_from(&backup) {
+        Ok(state) if backup.exists() => {
+            // put it back now, so quitting before the next save does not lose it
+            let _ = fs::copy(&backup, path);
+            (state, notice("restored", &aside, error))
+        }
+        _ => (AppPersistState::default(), notice("reset", &aside, error)),
+    }
 }
 
 pub fn load_state_from(path: &Path) -> AppResult<AppPersistState> {
@@ -222,6 +290,54 @@ mod tests {
         assert_eq!(loaded.sessions[0].config.name, "Equip");
         assert_eq!(loaded.settings.log_capacity, 1000);
         let _ = fs::remove_file(&path);
+    }
+
+    fn named(name: &str) -> AppPersistState {
+        let mut state = AppPersistState::default();
+        state.sessions.push(SessionSnapshot {
+            id: name.into(),
+            config: SessionConfig::default(),
+            catalog: MessageCatalog::default(),
+            flows: vec![],
+        });
+        state
+    }
+
+    #[test]
+    fn damaged_state_is_kept_and_the_backup_restored() {
+        let dir = tmp_path("recover");
+        let path = dir.join(STATE_FILE);
+        save_state_to(&path, &named("first")).unwrap();
+        save_state_to(&path, &named("second")).unwrap();
+        assert!(!path.with_extension("json.tmp").exists());
+
+        fs::write(&path, "{ half a fi").unwrap();
+        let (state, notice) = load_or_recover(&path);
+        let notice = notice.unwrap();
+        assert_eq!(notice.kind, "restored");
+        assert_eq!(state.sessions[0].id, "first", "the save before the last one");
+        assert_eq!(fs::read_to_string(&notice.path).unwrap(), "{ half a fi");
+        assert_eq!(load_state_from(&path).unwrap().sessions[0].id, "first");
+
+        // nothing to fall back to: still keep the file
+        fs::remove_file(backup_path(&path)).unwrap();
+        fs::write(&path, [0xff, 0xfe]).unwrap();
+        let (state, notice) = load_or_recover(&path);
+        let notice = notice.unwrap();
+        assert_eq!((notice.kind, state.sessions.len()), ("reset", 0));
+        assert_eq!(fs::read(&notice.path).unwrap(), [0xff, 0xfe]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unreadable_state_blocks_saving_and_a_missing_one_does_not() {
+        let dir = tmp_path("blocked");
+        let path = dir.join(STATE_FILE);
+        assert!(load_or_recover(&path).1.is_none());
+        fs::create_dir_all(&path).unwrap(); // a directory cannot be read as a file
+        assert_eq!(load_or_recover(&path).1.unwrap().kind, "blocked");
+        assert!(path.exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -9,7 +9,7 @@ mod session;
 mod sml_bridge;
 
 use commands::app::{
-    app_get_settings, app_get_state, app_load_state, app_local_ipv4, app_save_state,
+    app_get_settings, app_get_state, app_load_notice, app_load_state, app_local_ipv4, app_save_state,
     app_set_settings,
 };
 use commands::catalog::{
@@ -23,7 +23,7 @@ use commands::message::{
     session_clear_logs, session_export_logs, session_get_logs, session_send_sml, sml_parse,
 };
 use commands::scenario::{
-    scenario_export, scenario_export_path, scenario_get, scenario_import, scenario_import_path,
+    scenario_export, scenario_save, scenario_export_path, scenario_get, scenario_import, scenario_import_path,
 };
 use commands::session::{
     session_close, session_create, session_create_from_template, session_create_loopback_pair,
@@ -42,18 +42,16 @@ pub fn run() {
         .manage(new_shared())
         .setup(|app| {
             let manager = app.state::<session::SharedSessionManager>();
-            match persistence::load_app_state(app.handle()) {
-                Ok(state) if state.settings.restore_sessions && !state.sessions.is_empty() => {
-                    if let Ok(mut g) = manager.lock() {
+            if let Ok(path) = persistence::state_file_path(app.handle()) {
+                let (state, notice) = persistence::load_or_recover(&path);
+                if let Ok(mut g) = manager.lock() {
+                    g.load_notice = notice;
+                    if state.settings.restore_sessions && !state.sessions.is_empty() {
                         let _ = g.restore_snapshot(state);
-                    }
-                }
-                Ok(state) => {
-                    if let Ok(mut g) = manager.lock() {
+                    } else {
                         g.set_settings(state.settings);
                     }
                 }
-                Err(_) => {}
             }
             Ok(())
         })
@@ -62,6 +60,7 @@ pub fn run() {
             app_set_settings,
             app_save_state,
             app_load_state,
+            app_load_notice,
             app_get_state,
             app_local_ipv4,
             session_list,
@@ -90,6 +89,7 @@ pub fn run() {
             flow_stop,
             session_running_flows,
             scenario_export,
+            scenario_save,
             scenario_import,
             scenario_export_path,
             scenario_import_path,
