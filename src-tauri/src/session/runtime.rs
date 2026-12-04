@@ -1,7 +1,7 @@
 //! Per-session HSMS-SS runtime: config build, open/close, state + catalog auto-reply.
 //! 单会话 HSMS-SS 运行时：配置、打开/关闭、状态与目录自动应答。
 
-use std::net::{SocketAddr, TcpListener, ToSocketAddrs, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, ToSocketAddrs};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -196,16 +196,34 @@ pub fn resolve_hsms_socket_addr(cfg: &SessionConfig) -> AppResult<SocketAddr> {
     }
 }
 
-/// Default-route IPv4, for "peer should connect here" hints.
-pub fn local_outbound_ipv4() -> Option<String> {
-    let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
-    sock.connect("1.1.1.1:80").ok()?;
-    let ip = sock.local_addr().ok()?.ip();
-    if ip.is_loopback() || ip.is_unspecified() {
-        None
-    } else {
-        Some(ip.to_string())
-    }
+/// This host's LAN IPv4 addresses, for "peer should connect here".
+pub fn lan_ipv4s() -> Vec<String> {
+    let found = if_addrs::get_if_addrs().unwrap_or_default();
+    lan_candidates(found.into_iter().filter_map(|i| match i.addr {
+        if_addrs::IfAddr::V4(a) => Some((i.name, a.ip)),
+        _ => None,
+    }))
+}
+
+/// Leaves out what a peer cannot reach: loopback, link-local, tunnel interfaces and the
+/// 198.18.0.0/15 range that proxy TUN adapters use (they often own the default route).
+fn lan_candidates(found: impl IntoIterator<Item = (String, Ipv4Addr)>) -> Vec<String> {
+    const TUNNELS: [&str; 6] = ["utun", "tun", "tap", "ppp", "wg", "ipsec"];
+    let mut ips: Vec<Ipv4Addr> = found
+        .into_iter()
+        .filter(|(name, ip)| {
+            let name = name.to_ascii_lowercase();
+            !(ip.is_loopback()
+                || ip.is_link_local()
+                || ip.is_unspecified()
+                || matches!(ip.octets(), [198, 18 | 19, ..])
+                || TUNNELS.iter().any(|t| name.starts_with(t)))
+        })
+        .map(|(_, ip)| ip)
+        .collect();
+    ips.sort();
+    ips.dedup();
+    ips.iter().map(Ipv4Addr::to_string).collect()
 }
 
 fn looks_like_ipv6(ip: &str) -> bool {
@@ -230,7 +248,7 @@ fn resolve_active_addr(host: &str, port: u16) -> AppResult<SocketAddr> {
     if let Ok(addr) = parse_ip_port(host, port) {
         if addr.ip().is_unspecified() {
             return Err(AppError::Message(
-                "Active cannot connect to 0.0.0.0/::; set the peer LAN IP".into(),
+                format!("{HSMS_PEER_UNSPECIFIED_CODE}; Active cannot connect to 0.0.0.0/::; set the peer IP"),
             ));
         }
         return Ok(addr);
@@ -243,6 +261,7 @@ fn resolve_active_addr(host: &str, port: u16) -> AppResult<SocketAddr> {
 }
 
 const HSMS_PORT_IN_USE_CODE: &str = "HSMS_PORT_IN_USE";
+const HSMS_PEER_UNSPECIFIED_CODE: &str = "HSMS_PEER_UNSPECIFIED";
 
 fn passive_bind_conflict(addr: SocketAddr) -> AppError {
     let example_port = if addr.port() == DEFAULT_HSMS_PORT {
@@ -438,24 +457,24 @@ impl SessionRuntime {
         );
 
         let sock = resolve_hsms_socket_addr(cfg)?;
-        let lan = local_outbound_ipv4();
-        let extra = match cfg.mode {
-            ConnectionMode::Active if sock.ip().is_loopback() => {
-                " (loopback: remote hosts unreachable; set peer LAN IP)"
-            }
-            ConnectionMode::Passive => "",
-            _ => "",
+        let peers: Vec<String> = match cfg.mode {
+            ConnectionMode::Passive => lan_ipv4s()
+                .iter()
+                .map(|ip| format!("{ip}:{}", cfg.port))
+                .collect(),
+            ConnectionMode::Active => Vec::new(),
         };
-        let peer_hint = match (&cfg.mode, &lan) {
-            (ConnectionMode::Passive, Some(ip)) => format!("; peer Active should connect {ip}:{}", cfg.port),
-            _ => String::new(),
+        let peer_hint = if peers.is_empty() {
+            String::new()
+        } else {
+            format!("; peer Active should connect {}", peers.join(" or "))
         };
         push_log(
             &manager,
             &app,
             &session_id,
             LogEntry::system(format!(
-                "open {} {} sessionId={} equip={}{extra}{peer_hint}",
+                "open {} {} sessionId={} equip={}{peer_hint}",
                 match cfg.mode {
                     ConnectionMode::Active => "Active connect",
                     ConnectionMode::Passive => "Passive listen",
@@ -628,6 +647,21 @@ mod tests {
         assert!(addr.ip().is_unspecified(), "passive must bind 0.0.0.0, got {addr}");
         assert!(addr.is_ipv4());
         assert_eq!(addr.port(), 5000);
+    }
+
+    #[test]
+    fn only_addresses_a_peer_can_reach_are_offered() {
+        let found = [
+            ("lo0", [127, 0, 0, 1]),
+            ("utun4", [198, 18, 0, 1]),
+            ("Meta", [198, 19, 1, 1]),
+            ("utun5", [10, 8, 0, 2]),
+            ("en5", [169, 254, 3, 4]),
+            ("en1", [192, 168, 1, 20]),
+            ("en0", [10, 0, 0, 5]),
+        ];
+        let found = found.map(|(name, ip)| (name.to_string(), Ipv4Addr::from(ip)));
+        assert_eq!(lan_candidates(found), ["10.0.0.5", "192.168.1.20"]);
     }
 
     #[test]

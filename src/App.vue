@@ -76,6 +76,11 @@ function showError(error: unknown, sessionId?: string) {
     return;
   }
 
+  if (parsed.code === "hsmsPeerUnspecified") {
+    ElMessage.error(t("errors.peerUnspecified"));
+    return;
+  }
+
   const prefix = sessionId ? `[${sessionId.slice(0, 8)}] ` : "";
   ElMessage.error(`${prefix}${parsed.raw}`);
 }

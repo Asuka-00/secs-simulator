@@ -49,12 +49,19 @@ export default {
     imported: "已从 {file} 导入 {count} 条消息",
   },
   errors: {
+    peerUnspecified: "对端 IP 不能是 0.0.0.0 或 ::，请填被动端的实际地址。",
     portInUseTitle: "HSMS 监听端口被占用",
     portInUseBody:
       "无法启动被动监听。\n\n监听地址：{endpoint}\n端口 {port} 已被其他程序占用。\n\n请把本会话端口改为 {suggestedPort}，并同步修改对端配置；或者停止占用该端口的程序。",
     confirm: "知道了",
   },
   conn: {
+    peerIp: "对端 IP",
+    peerConnect: "对端请连接",
+    noLanIp: "未检测到局域网地址",
+    copy: "复制",
+    copyAddress: "复制 {address}",
+    copied: "已复制 {address}",
     name: "名称",
     equipment: "设备端",
     host: "主机端",
@@ -62,7 +69,6 @@ export default {
     active: "主动",
     role: "角色",
     mode: "模式",
-    ip: "IP 地址",
     port: "端口",
     sessionId: "设备/会话 ID",
     open: "已打开",
@@ -73,10 +79,6 @@ export default {
     openBtn: "打开",
     closeBtn: "关闭",
     linktest: "链路测试",
-    passiveIpHint: "本端监听全部网卡；对端 Active 请填 {ip}",
-    activeIpHint: "填对端局域网 IP，不要填 127.0.0.1 或 0.0.0.0",
-    activeLoopbackWarn: "当前是环回地址，只能连本机。跨设备请改成对端局域网 IP。",
-    lanIpUnknown: "本机局域网 IP",
   },
   library: {
     title: "SECS 事务消息",

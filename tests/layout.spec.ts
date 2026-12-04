@@ -82,6 +82,13 @@ for (const locale of ["zh-CN", "en-US"]) {
         await check(page, "import confirmation");
       });
 
+      test("active connection, closed and open", async ({ page }) => {
+        await openApp(page, { ...options, open: false, mode: "active" });
+        await check(page, "active closed");
+        await openApp(page, { ...options, open: true, mode: "active" });
+        await check(page, "active open");
+      });
+
       test("startup notice", async ({ page }) => {
         const path = "/Users/someone/Library/Application Support/com.example.secs-simulator/app-state.damaged-1.json";
         await openApp(page, { ...options, notice: { kind: "restored", path, error: "EOF while parsing" } });

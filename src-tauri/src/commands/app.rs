@@ -89,8 +89,8 @@ pub fn app_get_state(
     Ok(guard.snapshot())
 }
 
-/// Default-route IPv4 for cross-device Active/Passive hints (empty if unknown).
+/// Addresses a peer can use to reach a passive session (empty if none found).
 #[tauri::command]
-pub fn app_local_ipv4() -> String {
-    crate::session::runtime::local_outbound_ipv4().unwrap_or_default()
+pub fn app_local_ipv4() -> Vec<String> {
+    crate::session::runtime::lan_ipv4s()
 }

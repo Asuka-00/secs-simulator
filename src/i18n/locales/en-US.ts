@@ -49,12 +49,19 @@ export default {
     imported: "Imported {count} messages from {file}",
   },
   errors: {
+    peerUnspecified: "The peer IP cannot be 0.0.0.0 or ::. Enter the passive side's actual address.",
     portInUseTitle: "HSMS listen port is already in use",
     portInUseBody:
       "Passive listening could not start.\n\nListen address: {endpoint}\nPort {port} is already used by another process.\n\nChange this session to port {suggestedPort} and update the peer configuration, or stop the process using the port.",
     confirm: "OK",
   },
   conn: {
+    peerIp: "Peer IP",
+    peerConnect: "Peer connects to",
+    noLanIp: "No LAN address found",
+    copy: "Copy",
+    copyAddress: "Copy {address}",
+    copied: "Copied {address}",
     name: "Name",
     equipment: "Equipment",
     host: "Host",
@@ -62,7 +69,6 @@ export default {
     active: "Active",
     role: "Role",
     mode: "Mode",
-    ip: "IP address",
     port: "Port",
     sessionId: "Device/Session ID",
     open: "OPEN",
@@ -73,10 +79,6 @@ export default {
     openBtn: "Open",
     closeBtn: "Close",
     linktest: "Linktest",
-    passiveIpHint: "Listens on all interfaces; peer Active should use {ip}",
-    activeIpHint: "Peer LAN IP — not 127.0.0.1 or 0.0.0.0",
-    activeLoopbackWarn: "Loopback only reaches this machine. For another host, set the peer LAN IP.",
-    lanIpUnknown: "this host's LAN IP",
   },
   library: {
     title: "SECS Transaction Messages",

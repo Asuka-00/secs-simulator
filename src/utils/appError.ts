@@ -1,8 +1,9 @@
 export const HSMS_PORT_IN_USE_CODE = "HSMS_PORT_IN_USE";
+export const HSMS_PEER_UNSPECIFIED_CODE = "HSMS_PEER_UNSPECIFIED";
 
 export interface ParsedAppError {
   raw: string;
-  code: "hsmsPortInUse" | "unknown";
+  code: "hsmsPortInUse" | "hsmsPeerUnspecified" | "unknown";
   address?: string;
   port?: number;
   suggestedPort?: number;
@@ -40,6 +41,7 @@ export function parseAppError(error: unknown): ParsedAppError {
       suggestedPort: Number(match[3]),
     };
   }
+  if (raw.includes(HSMS_PEER_UNSPECIFIED_CODE)) return { raw, code: "hsmsPeerUnspecified" };
   return { raw, code: "unknown" };
 }
 

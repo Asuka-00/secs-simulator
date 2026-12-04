@@ -27,6 +27,7 @@ secs4rs = { path = "vendor/secs4rs", version = "0.1.0" }
 roxmltree = "0.20"
 # local time with the right DST rules, which std does not offer
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+if-addrs = "0.15.0"
 
 [profile.release]
 codegen-units = 1

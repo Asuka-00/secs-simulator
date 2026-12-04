@@ -5,6 +5,7 @@
  */
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { ElMessage } from "element-plus";
 import { invoke } from "@tauri-apps/api/core";
 import type { SessionConfig } from "../types/session";
 import { formatEndpoint } from "../utils/appError";
@@ -26,7 +27,8 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const draft = reactive<SessionConfig>({ ...props.config });
 const advanced = ref(false);
-const lanIp = ref("");
+/** null until the lookup has answered. */
+const lanIps = ref<string[] | null>(null);
 
 watch(
   () => props.config,
@@ -48,28 +50,27 @@ function onOpen() {
   emit("open", { ...draft });
 }
 
-const ipHint = computed(() => {
-  const ip = lanIp.value || t("conn.lanIpUnknown");
-  return draft.mode === "passive" ? t("conn.passiveIpHint", { ip }) : t("conn.activeIpHint");
-});
-
 const endpoint = computed(() =>
   draft.mode === "passive" ? `:${draft.port}` : formatEndpoint(draft.ip, draft.port),
 );
 
-const activeIsLoopback = computed(() => {
-  const ip = draft.ip.trim().toLowerCase();
-  return (
-    draft.mode === "active" &&
-    (ip === "127.0.0.1" || ip === "localhost" || ip === "::1")
-  );
-});
+/** What an active peer would type to reach this passive session. */
+const peerAddresses = computed(() => (lanIps.value ?? []).map((ip) => formatEndpoint(ip, draft.port)));
+
+async function copyAddress(address: string) {
+  try {
+    await navigator.clipboard.writeText(address);
+    ElMessage.success(t("conn.copied", { address }));
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
 
 onMounted(async () => {
   try {
-    lanIp.value = await invoke<string>("app_local_ipv4");
+    lanIps.value = await invoke<string[]>("app_local_ipv4");
   } catch {
-    /* ignore */
+    lanIps.value = [];
   }
 });
 </script>
@@ -78,13 +79,12 @@ onMounted(async () => {
   <div class="conn">
     <div v-if="open" class="ui-row live">
       <strong class="live-name ui-ellipsis" :title="draft.name">{{ draft.name }}</strong>
-      <span class="ui-muted" :title="ipHint">
+      <span class="ui-muted">
         {{ draft.role === "host" ? t("conn.host") : t("conn.equipment") }} ·
         {{ draft.mode === "passive" ? t("conn.passive") : t("conn.active") }} ·
         {{ endpoint }} · ID {{ draft.sessionId }}
       </span>
       <span class="ui-status" :class="stateClass">{{ t("conn.open") }} · {{ hsmsState }}</span>
-      <span v-if="draft.mode === 'passive'" class="ui-muted live-hint">{{ ipHint }}</span>
       <div class="actions">
         <el-button size="small" type="danger" :disabled="busy" :loading="busy" @click="emit('close')">
           {{ t("conn.closeBtn") }}
@@ -109,8 +109,9 @@ onMounted(async () => {
             <el-option :label="t('conn.active')" value="active" />
           </el-select>
         </UiField>
-        <UiField class="w-ip" :label="t('conn.ip')">
-          <el-input v-model="draft.ip" size="small" :title="ipHint" />
+        <!-- a passive session listens on every interface, so there is nothing to fill in -->
+        <UiField v-if="draft.mode === 'active'" class="w-ip" :label="t('conn.peerIp')">
+          <el-input v-model="draft.ip" size="small" />
         </UiField>
         <UiField class="w-role" :label="t('conn.port')">
           <el-input-number v-model="draft.port" size="small" :min="1" :max="65535" controls-position="right" />
@@ -131,12 +132,25 @@ onMounted(async () => {
           </el-button>
         </div>
       </div>
-      <p class="ip-hint ui-muted">{{ ipHint }}</p>
     </template>
 
-    <p v-if="activeIsLoopback && hsmsState !== 'Selected'" class="ip-warn ui-danger-text">
-      {{ t("conn.activeLoopbackWarn") }}
-    </p>
+    <div v-if="draft.mode === 'passive' && lanIps" class="peers ui-row is-wrap">
+      <span v-if="!peerAddresses.length" class="ui-muted">{{ t("conn.noLanIp") }}</span>
+      <template v-else>
+        <span class="ui-muted">{{ t("conn.peerConnect") }}</span>
+        <span v-for="address in peerAddresses" :key="address" class="peer">
+          <code class="ui-mono">{{ address }}</code>
+          <el-button
+            size="small"
+            text
+            :aria-label="t('conn.copyAddress', { address })"
+            @click="copyAddress(address)"
+          >
+            {{ t("conn.copy") }}
+          </el-button>
+        </span>
+      </template>
+    </div>
     <div v-if="!open && advanced" class="ui-row is-wrap more">
       <UiField inline label="T3"><el-input-number v-model="draft.t3" size="small" :min="0.1" /></UiField>
       <UiField inline label="T5"><el-input-number v-model="draft.t5" size="small" :min="0.1" /></UiField>
@@ -179,12 +193,15 @@ onMounted(async () => {
   gap: var(--space-2);
 }
 
-.ip-hint {
-  margin: var(--space-2) 0 0;
+.peers {
+  margin-top: var(--space-1);
 }
 
-.ip-warn {
-  margin: var(--space-1) 0 0;
+.peer {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
 }
 
 .form {
@@ -201,11 +218,6 @@ onMounted(async () => {
 
 .live-name {
   max-width: 160px;
-}
-
-.live > .live-hint {
-  flex-shrink: 1;
-  min-width: 0;
 }
 
 .w-name { width: 108px; }

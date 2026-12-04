@@ -49,13 +49,15 @@ interface Options {
   locale?: string;
   /** Names long enough to show what truncates, wraps or overflows. */
   longNames?: boolean;
+  mode?: "active" | "passive";
+  lanIps?: string[];
 }
 
 export async function openApp(page: Page, options: Options = {}) {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.addInitScript(
-    ({ messages, flows, open, notice, locale, longNames }) => {
+    ({ messages, flows, open, notice, locale, longNames, mode, lanIps }) => {
       const long = " of the etch chamber on production line three";
       if (longNames) {
         messages[0].messageName += long;
@@ -71,7 +73,7 @@ export async function openApp(page: Page, options: Options = {}) {
       w.__emit = (payload: unknown) =>
         listeners.forEach((id) => callbacks[id]({ event: "session-event", id: 1, payload }));
       const config = {
-        name: longNames ? `Equip${long}` : "Equip", role: "equipment", mode: "passive", ip: "127.0.0.1", port: 5001, sessionId: 10,
+        name: longNames ? `Equip${long}` : "Equip", role: "equipment", mode, ip: "127.0.0.1", port: 5001, sessionId: 10,
         t3: 45, t5: 10, t6: 5, t7: 10, t8: 5, linktestEnabled: false, linktestSeconds: 30,
         rebindIfPassive: true, mdln: "SECS-SIM", softrev: "0", clockType: "a16",
       };
@@ -82,7 +84,7 @@ export async function openApp(page: Page, options: Options = {}) {
         session_get_catalog: { source: "test", messages },
         session_running_flows: [],
         session_send_sml: { summary: "S1F1 W" },
-        app_local_ipv4: "192.168.1.20",
+        app_local_ipv4: lanIps,
         app_load_notice: notice,
         scenario_save: "/Users/test/Downloads/secs-1.secs-scenario.json",
         scenario_import: 1,
@@ -115,6 +117,8 @@ export async function openApp(page: Page, options: Options = {}) {
       notice: options.notice ?? null,
       locale: options.locale ?? "zh-CN",
       longNames: options.longNames ?? false,
+      mode: options.mode ?? "passive",
+      lanIps: options.lanIps ?? ["192.168.1.20", "10.0.0.5"],
     },
   );
   await page.goto("/");
