@@ -333,6 +333,8 @@ function onSaveConfig(config: SessionConfig) {
       :session-id="summary.id"
       :catalog="catalog.messages"
       :can-run="canSend"
+      :logs="logs"
+      @clear-logs="emit('clearLogs')"
       @persist="emit('persist')"
     />
 

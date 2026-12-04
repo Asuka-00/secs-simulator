@@ -21,6 +21,10 @@ export const useSessionStore = defineStore("session", () => {
   const activeSessionId = ref<string | null>(null);
   const busy = ref(false);
   const flowTick = ref<FlowTick | null>(null);
+  // Flow tab view state lives here because the tab unmounts when switched away.
+  const flowFailures = ref<Record<string, { nodeId: string; message: string }>>({});
+  const lastFlow = ref<Record<string, string>>({});
+  const flowLogOpen = ref(true);
   /** Backend-owned run set; survives Flow tab unmount. */
   const runningBySession = ref<Record<string, string[]>>({});
   let unlisten: UnlistenFn | null = null;
@@ -70,7 +74,18 @@ export const useSessionStore = defineStore("session", () => {
       };
     } else if (ev.type === "log" && ev.entry) {
       appendLog(ev.sessionId, ev.entry);
+    } else if (ev.type === "flow_failed") {
+      flowFailures.value[`${ev.sessionId}:${ev.flowId}`] = {
+        nodeId: ev.nodeId ?? "",
+        message: ev.message ?? "",
+      };
     } else if (ev.type === "flow_progress" || ev.type === "flow_done") {
+      // a later run that gets past the failed node clears its mark
+      const key = `${ev.sessionId}:${ev.flowId}`;
+      const failed = flowFailures.value[key];
+      if (failed && ev.type === "flow_progress" && ev.nodeId === failed.nodeId && ev.message !== "running") {
+        delete flowFailures.value[key];
+      }
       if (ev.flowId) {
         markFlowRunning(ev.sessionId, ev.flowId, ev.type === "flow_progress");
       }
@@ -272,6 +287,9 @@ export const useSessionStore = defineStore("session", () => {
     activeLogs,
     busy,
     flowTick,
+    flowFailures,
+    lastFlow,
+    flowLogOpen,
     runningBySession,
     markFlowRunning,
     isFlowRunning,

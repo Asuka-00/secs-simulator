@@ -17,7 +17,7 @@ const sx = computed(() => `S${props.data.stream ?? "?"}F${props.data.function ??
     <div class="v">{{ sx }}</div>
     <div class="sub">{{ data.timeoutMs ?? 45000 }} ms</div>
     <Handle type="source" :position="Position.Bottom" />
-    <span class="timeout-tag">{{ t("flow.timeout") }}</span>
+    <span class="timeout-tag" role="img" :title="t('flow.timeout')" :aria-label="t('flow.timeout')">T</span>
     <Handle id="timeout" type="source" :position="Position.Right" />
   </div>
 </template>

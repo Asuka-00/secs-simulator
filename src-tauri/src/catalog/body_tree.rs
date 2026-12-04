@@ -84,19 +84,19 @@ fn item_to_secs2(it: &BodyItem) -> AppResult<Secs2> {
             let vals = parse_bools(&it.value)?;
             Secs2::bool_values(vals).map_err(|e| AppError::Message(format!("BOOLEAN: {e}")))
         }
-        "U1" => Secs2::uint1(parse_u64s(&it.value)?.into_iter().map(|v| v as u8))
+        "U1" => Secs2::uint1(narrow::<_, u8>(parse_u64s(&it.value)?)?)
             .map_err(|e| AppError::Message(format!("U1: {e}"))),
-        "U2" => Secs2::uint2(parse_u64s(&it.value)?.into_iter().map(|v| v as u16))
+        "U2" => Secs2::uint2(narrow::<_, u16>(parse_u64s(&it.value)?)?)
             .map_err(|e| AppError::Message(format!("U2: {e}"))),
-        "U4" => Secs2::uint4(parse_u64s(&it.value)?.into_iter().map(|v| v as u32))
+        "U4" => Secs2::uint4(narrow::<_, u32>(parse_u64s(&it.value)?)?)
             .map_err(|e| AppError::Message(format!("U4: {e}"))),
         "U8" => Secs2::uint8(parse_u64s(&it.value)?)
             .map_err(|e| AppError::Message(format!("U8: {e}"))),
-        "I1" => Secs2::int1(parse_i64s(&it.value)?.into_iter().map(|v| v as i8))
+        "I1" => Secs2::int1(narrow::<_, i8>(parse_i64s(&it.value)?)?)
             .map_err(|e| AppError::Message(format!("I1: {e}"))),
-        "I2" => Secs2::int2(parse_i64s(&it.value)?.into_iter().map(|v| v as i16))
+        "I2" => Secs2::int2(narrow::<_, i16>(parse_i64s(&it.value)?)?)
             .map_err(|e| AppError::Message(format!("I2: {e}"))),
-        "I4" => Secs2::int4(parse_i64s(&it.value)?.into_iter().map(|v| v as i32))
+        "I4" => Secs2::int4(narrow::<_, i32>(parse_i64s(&it.value)?)?)
             .map_err(|e| AppError::Message(format!("I4: {e}"))),
         "I8" => Secs2::int8(parse_i64s(&it.value)?)
             .map_err(|e| AppError::Message(format!("I8: {e}"))),
@@ -106,6 +106,43 @@ fn item_to_secs2(it: &BodyItem) -> AppResult<Secs2> {
             .map_err(|e| AppError::Message(format!("F8: {e}"))),
         other => Err(AppError::Message(format!("unsupported body type: {other}"))),
     }
+}
+
+fn narrow<S: Copy + std::fmt::Display, T: TryFrom<S>>(values: Vec<S>) -> AppResult<Vec<T>> {
+    values
+        .into_iter()
+        .map(|v| T::try_from(v).map_err(|_| AppError::Message(format!("out of range: {v}"))))
+        .collect()
+}
+
+/// Replace one leaf value; `path` is child indices below the root ("." is the root itself).
+pub fn set_leaf(items: &mut [BodyItem], path: &str, value: &str) -> AppResult<()> {
+    let missing = || AppError::Message(format!("message has no field at {path}"));
+    let mut indices = path.split('.').filter(|p| !p.is_empty()).map(|p| p.parse::<usize>());
+    // a single root is implicit in the path; several roots are addressed by the first index
+    let root = if items.len() == 1 { 0 } else { indices.next().and_then(Result::ok).ok_or_else(missing)? };
+    let mut item = items.get_mut(root).ok_or_else(missing)?;
+    for index in indices {
+        item = item.children.get_mut(index.map_err(|_| missing())?).ok_or_else(missing)?;
+    }
+    let ty = item.item_type.to_ascii_uppercase();
+    if ty == "L" {
+        return Err(AppError::Message(format!("field at {path} is a list")));
+    }
+    // an empty number would silently go out as 0
+    if value.trim().is_empty() && ty != "A" && ty != "J" {
+        return Err(AppError::Message(format!("empty value for the {ty} field at {path}")));
+    }
+    item.value = value.to_string();
+    Ok(())
+}
+
+/// A received leaf as the text `set_leaf` accepts; None for a list or nothing.
+pub fn leaf_text(item: &Secs2) -> Option<String> {
+    secs2_to_body_tree(item)
+        .pop()
+        .filter(|i| i.item_type != "L")
+        .map(|i| i.value)
 }
 
 /// Secs2 → body tree (no ItemNames).
@@ -230,4 +267,28 @@ fn parse_f64s(raw: &str) -> AppResult<Vec<f64>> {
                 .map_err(|_| AppError::Message(format!("bad float: {p}")))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod field_set_tests {
+    use super::*;
+
+    #[test]
+    fn set_leaf_replaces_one_value_and_rejects_bad_ones() {
+        let mut tree = vec![BodyItem::new_list(
+            "",
+            vec![BodyItem::new_leaf("U1", "ID", "0"), BodyItem::new_leaf("A", "TEXT", "")],
+        )];
+        set_leaf(&mut tree, "0", "7").unwrap();
+        set_leaf(&mut tree, "1", "hi").unwrap();
+        let body = body_tree_to_secs2(&tree).unwrap();
+        assert_eq!(leaf_text(body.get_item(&[0]).unwrap()).as_deref(), Some("7"));
+        assert_eq!(leaf_text(body.get_item(&[1]).unwrap()).as_deref(), Some("hi"));
+        assert_eq!(leaf_text(&body), None);
+        assert!(set_leaf(&mut tree, "9", "1").is_err());
+        assert!(set_leaf(&mut tree, ".", "1").is_err(), "a list takes no value");
+        assert!(set_leaf(&mut tree, "0", " ").is_err());
+        set_leaf(&mut tree, "0", "300").unwrap();
+        assert!(body_tree_to_secs2(&tree).is_err(), "U1 cannot hold 300");
+    }
 }

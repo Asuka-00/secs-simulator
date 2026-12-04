@@ -1216,7 +1216,8 @@ mod tests {
                     "nodes": [
                         {"id":"t1","type":"trigger","position":{"x":0,"y":0},"data":{"kind":"onInbound","stream":2,"function":41,"clauses":[
                             {"field":"bodyPath","path":"0","op":"eq","value":"START"}]}},
-                        {"id":"s5","type":"send","position":{"x":0,"y":80},"data":{"stream":5,"function":1,"direction":"H<-E"}}
+                        {"id":"s5","type":"send","position":{"x":0,"y":80},"data":{"stream":5,"function":1,"direction":"H<-E",
+                            "sets":[{"path":"2","nodeId":"t1","fromPath":"0"},{"path":"1","value":"9"}]}}
                     ],
                     "edges": [{"id":"e1","source":"t1","target":"s5"}]
                 }))],
@@ -1238,6 +1239,13 @@ mod tests {
         );
         SessionManager::send_sml(&manager, &host_id, "S2F41 <L <A \"START\"> <L>>.").unwrap();
         assert!(wait_data_sf(&manager, &equip_id, 5, 1), "onInbound should send S5F1");
+        let sent = manager.lock().unwrap().session_ref(&equip_id).unwrap().logs.entries();
+        let sml = sent
+            .iter()
+            .find(|e| e.stream == Some(5) && e.function == Some(1))
+            .and_then(|e| e.sml.clone())
+            .unwrap();
+        assert!(sml.contains("START") && sml.contains("<B[1] 09>"), "copied and fixed fields: {sml}");
 
         SessionManager::close_session(&manager, &host_id, None).unwrap();
         SessionManager::close_session(&manager, &equip_id, None).unwrap();

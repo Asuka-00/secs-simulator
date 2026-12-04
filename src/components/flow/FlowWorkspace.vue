@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, markRaw, nextTick, onMounted, provide, ref, watch } from "vue";
+import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { invoke } from "@tauri-apps/api/core";
@@ -11,14 +11,15 @@ import "@vue-flow/core/dist/theme-default.css";
 import "@vue-flow/controls/dist/style.css";
 import type { FlowDef, FlowNodeType } from "../../types/flow";
 import { FLOW_DND } from "../../types/flow";
-import type { PrefabMessage } from "../../types/session";
+import type { LogEntry, PrefabMessage } from "../../types/session";
+import MessageLog from "../MessageLog.vue";
 import { useSessionStore } from "../../stores/session";
 import { sxFy } from "../../types/session";
 import { directionText } from "../../utils/messageTree";
 import DirectionMark from "../DirectionMark.vue";
 import { blankFlow, buildPreset, type PresetKind } from "./presets";
 import FlowInspector from "./FlowInspector.vue";
-import { branchSources, inboundPatch, labelFirstValues, newClause } from "../../utils/flowBranch";
+import { branchCases, branchSources, inboundPatch, labelFirstValues, newClause } from "../../utils/flowBranch";
 import TriggerNode from "./nodes/TriggerNode.vue";
 import SendNode from "./nodes/SendNode.vue";
 import DelayNode from "./nodes/DelayNode.vue";
@@ -29,9 +30,10 @@ const props = defineProps<{
   sessionId: string;
   catalog: PrefabMessage[];
   canRun: boolean;
+  logs: LogEntry[];
 }>();
 
-const emit = defineEmits<{ persist: [] }>();
+const emit = defineEmits<{ persist: []; clearLogs: [] }>();
 provide("flowCatalog", computed(() => props.catalog));
 const { t } = useI18n();
 const store = useSessionStore();
@@ -112,7 +114,7 @@ function mapErr(e: unknown): string {
 }
 
 const ancestors = computed(() =>
-  selected.value?.type === "branch"
+  selected.value?.type === "branch" || selected.value?.type === "send"
     ? branchSources(selected.value.id, nodes.value, edges.value, props.catalog)
     : [],
 );
@@ -170,19 +172,112 @@ function toPersist(): FlowDef[] {
   );
 }
 
+/** Plain copy of what is on the canvas, without Vue Flow internals. */
+function graph() {
+  return {
+    nodes: nodes.value.map(({ id, type, position, data }) => ({ id, type, position: { ...position }, data })),
+    edges: edges.value.map(({ id, source, target, sourceHandle, targetHandle }) => ({
+      id,
+      source,
+      target,
+      sourceHandle,
+      targetHandle,
+    })),
+  };
+}
+
+// Undo only brings deleted nodes and edges back; later edits are left alone.
+const undoStack = ref<ReturnType<typeof graph>[]>([]);
+let known: ReturnType<typeof graph> = { nodes: [], edges: [] };
+let removedAt = 0;
+
+function recordRemovals(next: ReturnType<typeof graph>) {
+  const kept = new Set([...next.nodes, ...next.edges].map((x) => x.id));
+  const removed = {
+    nodes: known.nodes.filter((n) => !kept.has(n.id)),
+    // an edge replaced on the same outlet was rewired, not deleted
+    edges: known.edges.filter((e) => !kept.has(e.id) && !next.edges.some((o) => sameSourceOutlet(o, e))),
+  };
+  if (!removed.nodes.length && !removed.edges.length) return;
+  // one delete key press arrives as two changes (edges, then the node): keep them one step
+  const last = Date.now() - removedAt < 100 ? undoStack.value[undoStack.value.length - 1] : undefined;
+  removedAt = Date.now();
+  if (last) {
+    removed.nodes.push(...last.nodes);
+    removed.edges.push(...last.edges);
+  }
+  undoStack.value = [...undoStack.value.slice(last ? -50 : -49, last ? -1 : undefined), removed];
+}
+
+async function undoRemove() {
+  const entry = undoStack.value[undoStack.value.length - 1];
+  if (!entry) return;
+  undoStack.value = undoStack.value.slice(0, -1);
+  const have = new Set(nodes.value.map((n) => n.id));
+  nodes.value = [
+    ...nodes.value.map((n) => ({ ...n, selected: false })),
+    ...entry.nodes.filter((n) => !have.has(n.id)),
+  ];
+  await nextTick(); // Vue Flow drops an edge whose nodes it does not know yet
+  const outletExists = (e: (typeof entry.edges)[number]) => {
+    const source = nodes.value.find((n) => n.id === e.source);
+    if (!source || !nodes.value.some((n) => n.id === e.target)) return false;
+    if (source.type !== "branch" || e.sourceHandle === "else") return true;
+    return branchCases(source.data).some((r) => r.id === e.sourceHandle);
+  };
+  edges.value = [
+    ...edges.value,
+    ...entry.edges
+      .filter((e) => outletExists(e) && !edges.value.some((o) => o.id === e.id || sameSourceOutlet(o, e)))
+      .map((e) => ({ ...e, selectable: true, deletable: true })),
+  ];
+}
+
+function onKeydown(ev: KeyboardEvent) {
+  if (!(ev.metaKey || ev.ctrlKey) || ev.shiftKey || ev.key.toLowerCase() !== "z") return;
+  if ((ev.target as HTMLElement | null)?.closest("input, textarea, [contenteditable]")) return;
+  ev.preventDefault();
+  void undoRemove();
+}
+
+const failure = computed(() => store.flowFailures[`${props.sessionId}:${activeId.value}`]);
+const failedNode = computed(() => {
+  const n = nodes.value.find((x) => x.id === failure.value?.nodeId);
+  if (!n) return "";
+  const label = paletteTypes.value.find((p) => p.type === n.type)?.label ?? "";
+  return n.data.stream != null ? `${label} S${n.data.stream}F${n.data.function}` : label;
+});
+
+function dismissFailure() {
+  delete store.flowFailures[`${props.sessionId}:${activeId.value}`];
+}
+
+/** Run state on the nodes; a failed node keeps its mark after the run ends. */
+function paint(nodeId?: string, status?: string) {
+  nodes.value = nodes.value.map((n) => ({
+    ...n,
+    class: n.id === nodeId ? `is-${status}` : n.id === failure.value?.nodeId ? "is-failed" : "",
+  }));
+}
+
+watch(failure, () => paint());
+
 function applyFlow(f: FlowDef | null) {
   skipWatch = true;
+  undoStack.value = [];
+  const failed = f && store.flowFailures[`${props.sessionId}:${f.id}`]?.nodeId;
   if (!f) {
     nodes.value = [];
     edges.value = [];
   } else {
-    nodes.value = f.nodes.map((n) => ({ ...n }));
+    nodes.value = f.nodes.map((n) => ({ ...n, class: n.id === failed ? "is-failed" : "" }));
     edges.value = f.edges.map((e) => ({
       ...e,
       selectable: true,
       deletable: true,
     }));
   }
+  known = graph();
   nextTick(() => {
     skipWatch = false;
   });
@@ -191,7 +286,10 @@ function applyFlow(f: FlowDef | null) {
 function scheduleSave() {
   if (skipWatch) return;
   if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => void flushSave(), 400);
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    void flushSave();
+  }, 400);
 }
 
 async function flushSave() {
@@ -208,9 +306,19 @@ async function flushSave() {
   }
 }
 
-watch([nodes, edges], scheduleSave, { deep: true });
+watch(
+  [nodes, edges],
+  () => {
+    const next = graph();
+    if (!skipWatch) recordRemovals(next);
+    known = next;
+    scheduleSave();
+  },
+  { deep: true },
+);
 
 watch(activeId, (id, prev) => {
+  if (id) store.lastFlow[props.sessionId] = id;
   if (prev) {
     const idx = flows.value.findIndex((f) => f.id === prev);
     if (idx >= 0) flows.value[idx] = toPersist().find((f) => f.id === prev) ?? flows.value[idx];
@@ -222,25 +330,21 @@ watch(
   () => store.flowTick,
   (tick) => {
     if (!tick || tick.sessionId !== props.sessionId) return;
-    if (tick.type === "flow_done") {
-      if (!tick.flowId || tick.flowId === activeId.value) {
-        nodes.value = nodes.value.map((n) => ({ ...n, class: "" }));
-      }
-      return;
-    }
-    if (tick.flowId && tick.flowId !== activeId.value) return;
-    nodes.value = nodes.value.map((n) => ({
-      ...n,
-      class: n.id === tick.nodeId ? `is-${tick.message ?? "running"}` : "",
-    }));
+    const mine = !tick.flowId || tick.flowId === activeId.value;
+    if (!mine) return;
+    if (tick.type === "flow_done") paint();
+    else paint(tick.nodeId, tick.message ?? "running");
   },
 );
 
 async function load() {
   try {
     flows.value = await invoke<FlowDef[]>("session_get_flows", { id: props.sessionId });
-    activeId.value = flows.value[0]?.id ?? null;
-    applyFlow(flows.value[0] ?? null);
+    // back to the flow that was open before the tab was left
+    const flow =
+      flows.value.find((f) => f.id === store.lastFlow[props.sessionId]) ?? flows.value[0] ?? null;
+    activeId.value = flow?.id ?? null;
+    applyFlow(flow);
     await store.syncRunningFlows(props.sessionId);
   } catch (e) {
     ElMessage.error(String(e));
@@ -248,6 +352,15 @@ async function load() {
 }
 
 onMounted(load);
+onMounted(() => window.addEventListener("keydown", onKeydown));
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onKeydown);
+  if (!saveTimer) return;
+  // switching tabs within the debounce must not lose the edit; emit is ignored once unmounted
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  void flushSave().then(() => store.persistState().catch(() => {}));
+});
 watch(() => props.sessionId, load);
 
 function onName(v: string) {
@@ -298,6 +411,7 @@ async function removeFlow() {
 async function run() {
   if (!activeId.value) return;
   store.markFlowRunning(props.sessionId, activeId.value, true);
+  dismissFailure();
   try {
     await invoke("flow_run", { id: props.sessionId, flowId: activeId.value });
   } catch (e) {
@@ -386,7 +500,14 @@ function applyCatalogToNode(id: string, p: DropPayload): boolean {
   if (!n) return false;
   if (n.type === "send") {
     nodes.value = nodes.value.map((x) =>
-      x.id === id ? { ...x, data: { ...x.data, ...sendFields(p) }, selected: true } : { ...x, selected: false },
+      x.id === id
+        ? {
+            ...x,
+            // field paths belong to one message
+            data: { ...x.data, ...sendFields(p), sets: x.data.messageId === p.messageId ? x.data.sets : [] },
+            selected: true,
+          }
+        : { ...x, selected: false },
     );
     edges.value = edges.value.map((e) => (e.selected ? { ...e, selected: false } : e));
     return true;
@@ -482,6 +603,7 @@ async function onDrop(ev: DragEvent) {
   ev.stopPropagation();
   const payload = readPayload(ev);
   if (!payload) return;
+  if (eventEl(ev)?.closest(".flow-log")) return;
   const onSide = !!eventEl(ev)?.closest(".side");
   if (payload.kind === "send") {
     const hitId = nodeIdFromEvent(ev);
@@ -580,6 +702,18 @@ function onEdgeClick() {
       <el-button size="small" text type="danger" :disabled="!active" @click="removeFlow">
         {{ t("flow.delete") }}
       </el-button>
+      <el-button size="small" :disabled="!undoStack.length" :title="'⌘Z / Ctrl+Z'" @click="undoRemove">
+        {{ t("flow.undoDelete") }}
+      </el-button>
+      <el-button
+        size="small"
+        :aria-pressed="store.flowLogOpen"
+        :type="store.flowLogOpen ? 'primary' : ''"
+        :plain="store.flowLogOpen"
+        @click="store.flowLogOpen = !store.flowLogOpen"
+      >
+        {{ t("log.title") }}
+      </el-button>
       <span v-if="saving" class="muted">{{ t("flow.saving") }}</span>
     </header>
 
@@ -630,6 +764,12 @@ function onEdgeClick() {
           <Background :gap="16" />
           <Controls />
         </VueFlow>
+        <div v-if="failure" class="fail" role="alert">
+          <span>
+            <strong v-if="failedNode">{{ failedNode }}：</strong>{{ failure.message }}
+          </span>
+          <el-button size="small" text :aria-label="t('flow.dismiss')" @click="dismissFailure">×</el-button>
+        </div>
       </div>
 
       <aside class="side" :class="{ 'is-drop': draggingSend }">
@@ -644,6 +784,10 @@ function onEdgeClick() {
           @remove-edge="removeEdge"
         />
       </aside>
+
+      <section v-if="store.flowLogOpen" class="flow-log">
+        <MessageLog :entries="logs" @clear="emit('clearLogs')" />
+      </section>
     </div>
   </div>
 </template>
@@ -660,8 +804,8 @@ function onEdgeClick() {
 .bar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
+  gap: 8px;
+  padding: 8px;
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
 }
@@ -687,7 +831,13 @@ function onEdgeClick() {
 .body {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr) 260px;
+  grid-template-rows: minmax(0, 1fr) auto;
   min-height: 0;
+}
+
+/* the palette keeps the full height; the log sits under the canvas and inspector */
+.pal {
+  grid-row: 1 / -1;
 }
 
 .pal,
@@ -720,9 +870,10 @@ function onEdgeClick() {
 }
 
 .sec {
-  padding: 8px 10px 4px;
+  padding: 12px 12px 4px;
   font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.32px;
   color: var(--muted);
 }
 
@@ -730,7 +881,7 @@ function onEdgeClick() {
   display: block;
   width: calc(100% - 16px);
   margin: 4px 8px;
-  padding: 6px 8px;
+  padding: 8px;
   border: 1px solid var(--border);
   background: var(--btn-bg);
   color: inherit;
@@ -741,17 +892,21 @@ function onEdgeClick() {
   user-select: none;
 }
 
+.chip:hover {
+  background: var(--surface-hover);
+}
+
 .pal > .msgs {
   flex: 1 0 0;
   min-height: 120px;
   overflow: auto;
-  padding: 4px 6px 8px;
+  padding: 4px 8px 8px;
 }
 
 .msg {
   display: flex;
-  gap: 6px;
-  padding: 4px 6px;
+  gap: 8px;
+  padding: 4px 8px;
   cursor: grab;
   font-size: 12px;
 }
@@ -774,8 +929,34 @@ function onEdgeClick() {
 }
 
 .canvas {
+  position: relative;
   min-width: 0;
   min-height: 0;
+}
+
+.flow-log {
+  grid-column: 2 / -1;
+  height: min(240px, 35vh);
+  min-height: 0;
+  min-width: 0;
+}
+
+.fail {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--danger);
+  background: var(--panel);
+  font-size: 12px;
+  word-break: break-word;
 }
 
 .canvas :deep(.vue-flow) {
@@ -804,69 +985,101 @@ function onEdgeClick() {
 }
 
 .canvas :deep(.fn) {
-  min-width: 140px;
-  padding: 8px 10px 12px;
+  min-width: 160px;
+  padding: 8px 12px 12px;
   border: 1px solid var(--border);
   background: var(--panel);
   font-size: 12px;
+  letter-spacing: 0.32px;
 }
 
 .canvas :deep(.fn .k) {
-  font-size: 12px;
   color: var(--muted);
 }
 
 .canvas :deep(.fn .v) {
+  font-size: 14px;
   font-weight: 600;
-  margin-top: 2px;
+  letter-spacing: 0.16px;
+  margin-top: 4px;
 }
 
 .canvas :deep(.fn .sub) {
+  max-width: 224px;
+  margin-top: 4px;
   color: var(--muted);
-  font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .canvas :deep(.fn.trigger) {
-  border-top: 3px solid var(--el-color-primary);
+  border-top: 2px solid var(--el-color-primary);
 }
 
 .canvas :deep(.fn.branch) {
-  border-top: 3px solid var(--text);
+  border-top: 2px solid var(--text);
 }
 
+/* one cell per branch outlet, split by hairlines */
 .canvas :deep(.fn .handles) {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  margin: 6px -10px 0;
+  margin: 8px -12px -12px;
+  border-top: 1px solid var(--border);
   text-align: center;
-  font-size: 12px;
   color: var(--muted);
 }
 
 .canvas :deep(.fn .handles span) {
-  padding: 0 4px;
+  padding: 8px 4px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.canvas :deep(.fn.timed) {
-  padding-right: 48px;
+.canvas :deep(.fn .handles span + span) {
+  border-left: 1px solid var(--border);
 }
 
+.canvas :deep(.fn.timed) {
+  padding-right: 32px;
+}
+
+/* "T" marks the timeout outlet; the full word is its tooltip */
 .canvas :deep(.fn .timeout-tag) {
   position: absolute;
   top: 50%;
   right: 8px;
+  width: 16px;
   transform: translateY(-50%);
-  font-size: 12px;
-  color: var(--muted);
+  background: var(--status-wait-bg);
+  color: var(--status-wait-fg);
+  font-family: var(--font-mono);
+  line-height: 16px;
+  text-align: center;
 }
 
+/* square connection points */
+.canvas :deep(.vue-flow__handle) {
+  width: 8px;
+  height: 8px;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 0;
+  background: var(--panel);
+}
+
+.canvas :deep(.vue-flow__handle:hover),
+.canvas :deep(.vue-flow__handle.connecting) {
+  border-color: var(--el-color-primary);
+  background: var(--el-color-primary);
+}
+
+/* run states below override the selection ring */
+.canvas :deep(.vue-flow__node.selected .fn),
 .canvas :deep(.vue-flow__node.is-running .fn),
 .canvas :deep(.vue-flow__node.is-then .fn) {
   outline: 2px solid var(--el-color-primary);
@@ -878,5 +1091,9 @@ function onEdgeClick() {
 
 .canvas :deep(.vue-flow__node.is-else .fn) {
   outline: 2px solid var(--el-color-warning);
+}
+
+.canvas :deep(.vue-flow__node.is-failed .fn) {
+  outline: 2px solid var(--danger);
 }
 </style>

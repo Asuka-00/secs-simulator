@@ -11,6 +11,7 @@ const props = defineProps<{
     stream?: number;
     function?: number;
     messageName?: string;
+    sets?: { path: string; label?: string }[];
   };
 }>();
 
@@ -23,6 +24,8 @@ const sx = computed(() =>
     ? `S${props.data.stream}F${props.data.function}`
     : "S?F?",
 );
+
+const setNames = computed(() => (props.data.sets ?? []).map((s) => s.label ?? s.path).join(", "));
 
 // keep the outlet while an edge still uses it, even if the message no longer waits
 const canTimeout = computed(
@@ -37,9 +40,10 @@ const canTimeout = computed(
     <Handle type="target" :position="Position.Top" />
     <div class="v">{{ sx }}</div>
     <div v-if="data.messageName" class="sub">{{ data.messageName }}</div>
+    <div v-if="setNames" class="sub" :title="setNames">{{ t("flow.setsNode", { names: setNames }) }}</div>
     <Handle type="source" :position="Position.Bottom" />
     <template v-if="canTimeout">
-      <span class="timeout-tag">{{ t("flow.timeout") }}</span>
+      <span class="timeout-tag" role="img" :title="t('flow.timeout')" :aria-label="t('flow.timeout')">T</span>
       <Handle id="timeout" type="source" :position="Position.Right" />
     </template>
   </div>

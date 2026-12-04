@@ -15,7 +15,8 @@ use uuid::Uuid;
 
 use crate::error::AppResult;
 use crate::session::config::Role;
-use body_tree::{body_tree_to_secs2, BodyItem};
+pub use body_tree::leaf_text;
+use body_tree::{body_tree_to_secs2, set_leaf, BodyItem};
 use data_item::body_tree_to_sml;
 use smd::parse_smd_xml;
 
@@ -87,6 +88,18 @@ impl PrefabMessage {
             Role::Equipment => self.is_equip_to_host(),
             Role::Host => self.is_host_to_equip(),
         }
+    }
+
+    /// The body with some leaf values replaced, as `(path, value)`.
+    pub fn body_secs2_with(&self, values: &[(&str, &str)]) -> AppResult<Secs2> {
+        if values.is_empty() {
+            return self.body_secs2();
+        }
+        let mut tree = self.body_tree.clone();
+        for (path, value) in values {
+            set_leaf(&mut tree, path, value)?;
+        }
+        body_tree_to_secs2(&tree)
     }
 
     /// Prefer structured tree; fall back to SML.

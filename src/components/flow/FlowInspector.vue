@@ -6,6 +6,7 @@ import type { PrefabMessage, Role } from "../../types/session";
 import { expectsReply, inboundPatch, resultMessage } from "../../utils/flowBranch";
 import { isHostToEquip, messageLeafLabel, sortTransactions } from "../../utils/messageTree";
 import FlowClauses from "./FlowClauses.vue";
+import FlowFieldSets from "./FlowFieldSets.vue";
 import FlowBranchEditor from "./FlowBranchEditor.vue";
 
 interface InspNode {
@@ -172,6 +173,13 @@ function set(key: string, value: unknown) {
         <div class="hint">
           {{ expectsReply(node.data, catalog) ? t("flow.sendTimeoutHint") : t("flow.noReplyHint") }}
         </div>
+        <FlowFieldSets
+          v-if="node.data.stream != null"
+          :data="node.data"
+          :sources="ancestors"
+          :catalog="catalog"
+          @patch="patch"
+        />
       </template>
 
       <template v-else-if="ty === 'delay'">
@@ -241,7 +249,7 @@ function set(key: string, value: unknown) {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px;
+  padding: 12px;
   font-size: 12px;
   min-height: 0;
   overflow: auto;
@@ -263,7 +271,7 @@ function set(key: string, value: unknown) {
 
 .row {
   display: flex;
-  gap: 6px;
+  gap: 8px;
 }
 
 .field {

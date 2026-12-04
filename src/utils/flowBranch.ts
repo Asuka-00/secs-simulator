@@ -44,7 +44,7 @@ const dir = (d: string) => (d.includes("H->E") || d.includes("H→E") ? "h2e" : 
  * The catalog message a send node will transmit.
  * shortcut: skips the backend's role-based fallback; pass the role in if nodes without messageId appear.
  */
-function primaryOf(data: Record<string, unknown>, catalog: PrefabMessage[]) {
+export function primaryOf(data: Record<string, unknown>, catalog: PrefabMessage[]) {
   const same = catalog.filter((m) => m.stream === data.stream && m.function === data.function);
   return (
     catalog.find((m) => m.id === data.messageId) ??
@@ -106,6 +106,25 @@ export function fieldOptions(message: PrefabMessage | undefined): FieldOption[] 
   };
   const [root] = ensureBodyTree(message.bodyTree, message.bodySml);
   return root ? [build(root, [])] : [];
+}
+
+/** Pickable (non-list) fields, in the order the body lists them. */
+export function leafFields(message: PrefabMessage | undefined): FieldOption[] {
+  const walk = (o: FieldOption): FieldOption[] =>
+    o.disabled ? (o.children ?? []).flatMap(walk) : [o];
+  return fieldOptions(message).flatMap(walk);
+}
+
+/** How a source node is named in pickers. */
+export function sourceLabel(
+  node: FlowSource,
+  catalog: PrefabMessage[],
+  t: (key: string, named: Record<string, unknown>) => string,
+): string {
+  const own = `S${node.data.stream ?? "?"}F${node.data.function ?? "?"}`;
+  if (node.type !== "send") return t("flow.sourceInbound", { sx: own });
+  const reply = resultMessage(node, catalog);
+  return t("flow.sourceReply", { from: own, to: reply ? `S${reply.stream}F${reply.function}` : "?" });
 }
 
 /** Upstream nodes whose message a branch can check, nearest first. */

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use crate::error::{AppError, AppResult};
 
-use super::eval::{eval_branch, NodeResult};
+use super::eval::{eval_branch, resolve_copies, NodeResult};
 use super::model::{
     BranchData, DelayData, Flow, SendData, WaitData, MAX_WALK_STEPS,
 };
@@ -58,7 +58,9 @@ pub fn walk(
             }
             "send" | "wait" => {
                 let outcome = if node.node_type == "send" {
-                    send(&node.parse::<SendData>()?)
+                    let mut data = node.parse::<SendData>()?;
+                    resolve_copies(&mut data.sets, &ctx)?;
+                    send(&data)
                 } else {
                     wait(&node.parse::<WaitData>()?).map(Some)
                 };
@@ -174,6 +176,42 @@ mod tests {
                 edge("e3", "br", "s17", Some("then")),
             ],
         }
+    }
+
+    #[test]
+    fn send_copies_a_received_field_or_stops() {
+        let flow = |source: &str| Flow {
+            id: "f".into(),
+            name: "copy".into(),
+            enabled: true,
+            nodes: vec![
+                node("t1", "trigger", serde_json::json!({"kind":"onInbound"})),
+                node("s", "send", serde_json::json!({"stream":2,"function":42,"sets":[
+                    {"path":"0","nodeId":source,"fromPath":"."},
+                    {"path":"1","value":"fixed"}
+                ]})),
+            ],
+            edges: vec![edge("e1", "t1", "s", None)],
+        };
+        let mut sent = Vec::new();
+        let mut run = |flow: &Flow| {
+            walk(
+                flow,
+                Some(commack(7)),
+                |data| {
+                    sent.push(data.sets.iter().map(|s| s.value.clone()).collect::<Vec<_>>());
+                    Ok(None)
+                },
+                |_| unreachable!(),
+                |_| {},
+                || false,
+                |_, _| {},
+                |_| {},
+            )
+        };
+        run(&flow("t1")).unwrap();
+        assert!(run(&flow("gone")).is_err());
+        assert_eq!(sent, vec![vec!["0x07".to_string(), "fixed".to_string()]]);
     }
 
     #[test]

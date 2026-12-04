@@ -104,6 +104,28 @@ pub struct SendData {
     pub function: Option<i32>,
     #[serde(default)]
     pub direction: Option<String>,
+    /// Field values that differ from the catalog message.
+    #[serde(default)]
+    pub sets: Vec<FieldSet>,
+}
+
+/// One field of an outgoing body: fixed `value`, the time, or copied from what `node_id` received.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FieldSet {
+    pub path: String,
+    #[serde(default)]
+    pub value: String,
+    /// Send the local time, in the session's clock format.
+    #[serde(default)]
+    pub now: bool,
+    #[serde(default)]
+    pub node_id: Option<String>,
+    #[serde(default)]
+    pub from_path: Option<String>,
+    /// Field name picked in the UI; only used in error text.
+    #[serde(default)]
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

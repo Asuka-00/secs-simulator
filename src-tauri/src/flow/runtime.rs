@@ -13,7 +13,7 @@ use tauri::AppHandle;
 
 use crate::catalog::MessageCatalog;
 use crate::error::{AppError, AppResult};
-use crate::session::config::Role;
+use crate::session::config::{ClockType, Role};
 use crate::session::log::LogEntry;
 use crate::session::runtime::{emit_session_event, push_log, SessionEvent};
 use crate::session::{SessionManager, SharedSessionManager};
@@ -316,6 +316,8 @@ impl FlowRuntime {
 
         // primaries this run is handling, so its secondaries answer the right one
         let received = RefCell::new(start.iter().cloned().collect::<Vec<_>>());
+        // the node a failure happened at
+        let current = RefCell::new(String::new());
         let result = walk(
             flow,
             start.as_ref().map(NodeResult::from_hsms),
@@ -332,6 +334,9 @@ impl FlowRuntime {
             |ms| delay_ms(ms, global_stop, run_stop),
             || global_stop.load(Ordering::SeqCst) || run_stop.load(Ordering::SeqCst),
             |node_id, status| {
+                if status == "running" {
+                    *current.borrow_mut() = node_id.to_string();
+                }
                 emit_session_event(
                     &self.app,
                     SessionEvent::flow_progress(&self.session_id, &flow.id, node_id, status),
@@ -344,6 +349,14 @@ impl FlowRuntime {
             Ok(()) => "ok".to_string(),
             Err(e) => e.to_string(),
         };
+        // stopping is the user's choice, not a failure to point at
+        let stopped = global_stop.load(Ordering::SeqCst) || run_stop.load(Ordering::SeqCst);
+        if status != "ok" && !stopped {
+            emit_session_event(
+                &self.app,
+                SessionEvent::flow_failed(&self.session_id, &flow.id, current.borrow().as_str(), &status),
+            );
+        }
         let shown = if status == "ok" { "done" } else { status.as_str() };
         self.log(format!("flow `{name}` {shown}"));
         status
@@ -423,6 +436,17 @@ fn wait_inbound(
             )));
         }
         thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// SEMI E30 clock text: A16 `YYYYMMDDhhmmsscc`, A12 `YYMMDDhhmmss`.
+fn clock_text(clock: &ClockType, at: chrono::NaiveDateTime) -> String {
+    match clock {
+        ClockType::A12 => at.format("%y%m%d%H%M%S").to_string(),
+        ClockType::A16 => {
+            let hundredths = at.and_utc().timestamp_subsec_millis() / 10;
+            format!("{}{hundredths:02}", at.format("%Y%m%d%H%M%S"))
+        }
     }
 }
 
@@ -507,17 +531,23 @@ fn resolve_and_send(
     handled: &[HsmsMessage],
     inbox: &Inbox,
 ) -> AppResult<Option<NodeResult>> {
-    let (role, cat) = {
+    let (role, cat, clock) = {
         let g = manager
             .lock()
             .map_err(|e| AppError::Message(e.to_string()))?;
         let s = g
             .session_ref(session_id)
             .ok_or_else(|| AppError::Message("session not found".into()))?;
-        (s.config.role.clone(), s.catalog.clone())
+        (s.config.role.clone(), s.catalog.clone(), s.config.clock_type.clone())
     };
     let msg = resolve_send(&cat, &role, data)?;
-    let body = msg.body_secs2()?;
+    let now = clock_text(&clock, chrono::Local::now().naive_local());
+    let values: Vec<(&str, &str)> = data
+        .sets
+        .iter()
+        .map(|s| (s.path.as_str(), if s.now { now.as_str() } else { s.value.as_str() }))
+        .collect();
+    let body = msg.body_secs2_with(&values)?;
     let stream = msg.stream;
     let function = msg.function;
     let wbit = msg.wait;
@@ -536,4 +566,18 @@ fn resolve_and_send(
     let reply =
         SessionManager::send_data_to(manager, session_id, stream, function, wbit, body, to)?;
     Ok(reply.map(|r| NodeResult::from_hsms(&r)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clock_text_matches_both_formats() {
+        let at = chrono::NaiveDate::from_ymd_opt(2026, 3, 5)
+            .and_then(|d| d.and_hms_milli_opt(7, 8, 9, 45))
+            .unwrap();
+        assert_eq!(clock_text(&ClockType::A16, at), "2026030507080904");
+        assert_eq!(clock_text(&ClockType::A12, at), "260305070809");
+    }
 }

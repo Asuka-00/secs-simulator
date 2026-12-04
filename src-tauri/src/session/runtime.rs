@@ -120,6 +120,21 @@ impl SessionEvent {
         }
     }
 
+    /// One run ended in an error at `node_id`.
+    pub fn flow_failed(
+        session_id: impl Into<String>,
+        flow_id: impl Into<String>,
+        node_id: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            flow_id: Some(flow_id.into()),
+            node_id: Some(node_id.into()),
+            message: Some(message.into()),
+            ..Self::base(session_id, "flow_failed")
+        }
+    }
+
     pub fn flow_done(
         session_id: impl Into<String>,
         flow_id: impl Into<String>,

@@ -86,7 +86,7 @@ export interface MessageCatalog {
 /** Payload of Tauri event `session-event`. */
 export interface SessionEvent {
   sessionId: string;
-  type: "state" | "error" | "log" | "rule_hit" | "send_done" | "flow_progress" | "flow_done";
+  type: "state" | "error" | "log" | "rule_hit" | "send_done" | "flow_progress" | "flow_done" | "flow_failed";
   open?: boolean;
   hsms?: string;
   message?: string;
@@ -112,7 +112,7 @@ export function defaultSessionConfig(overrides?: Partial<SessionConfig>): Sessio
     linktestSeconds: 30,
     rebindIfPassive: true,
     mdln: "SECS-SIM",
-    softrev: "1.2.0",
+    softrev: "1.3.0",
     clockType: "a16",
     ...overrides,
   };

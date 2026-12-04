@@ -40,7 +40,20 @@ export interface TriggerData {
   clauses?: BranchClause[];
 }
 
+/** A field of the outgoing body: fixed `value`, the time, or copied from what `nodeId` received. */
+export interface FieldSet {
+  path: string;
+  value: string;
+  /** Send the local time instead of `value`. */
+  now?: boolean;
+  nodeId?: string;
+  fromPath?: string;
+  /** Picked field name, shown on the node and in errors. */
+  label?: string;
+}
+
 export interface SendData {
+  sets?: FieldSet[];
   messageId?: string;
   stream?: number;
   function?: number;

@@ -1,6 +1,6 @@
 [package]
 name = "secs-simulator"
-version = "1.2.0"
+version = "1.3.0"
 description = "SECS/HSMS-SS dual-role simulator (Host/Equipment) powered by secs4rs"
 authors = ["Kairo"]
 edition = "2021"
@@ -25,6 +25,8 @@ thiserror = "2"
 # Vendored package pin (C# NuGet/DLL style). Upgrade: ./scripts/vendor-secs4rs.sh
 secs4rs = { path = "vendor/secs4rs", version = "0.1.0" }
 roxmltree = "0.20"
+# local time with the right DST rules, which std does not offer
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [profile.release]
 codegen-units = 1

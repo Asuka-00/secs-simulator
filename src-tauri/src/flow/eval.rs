@@ -3,7 +3,10 @@
 use secs4rs::hsms::HsmsMessage;
 use secs4rs::secs2::Secs2;
 
-use super::model::{BranchCase, BranchClause, BranchData};
+use crate::catalog::leaf_text;
+use crate::error::{AppError, AppResult};
+
+use super::model::{BranchCase, BranchClause, BranchData, FieldSet};
 
 #[derive(Debug, Clone)]
 pub struct NodeResult {
@@ -111,6 +114,29 @@ pub fn compare(op: &str, left: &str, right: &str) -> bool {
             }
         }
     }
+}
+
+/// Turn copied fields into the received values, so sending only deals with fixed text.
+pub fn resolve_copies(
+    sets: &mut [FieldSet],
+    ctx: &std::collections::HashMap<String, NodeResult>,
+) -> AppResult<()> {
+    for set in sets {
+        let Some(id) = set.node_id.take().filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let from = set.from_path.as_deref().unwrap_or("");
+        set.value = ctx
+            .get(&id)
+            .and_then(|r| item_at_path(&r.body, from))
+            .and_then(|item| leaf_text(&item))
+            .ok_or_else(|| {
+                let name = set.label.as_deref().unwrap_or(&set.path);
+                // better to stop than to send a blank the peer would take as real
+                AppError::Message(format!("cannot copy into {name}: no received value there"))
+            })?;
+    }
+    Ok(())
 }
 
 /// Result of one condition plus a short explanation for the log.
