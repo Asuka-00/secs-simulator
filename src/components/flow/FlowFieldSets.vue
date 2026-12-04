@@ -66,11 +66,11 @@ function add() {
 </script>
 
 <template>
-  <div class="hd">{{ t("flow.sets") }}</div>
-  <div class="hint">{{ targets.length ? t("flow.setsHint") : t("flow.noFields") }}</div>
+  <div class="ui-heading">{{ t("flow.sets") }}</div>
+  <div class="ui-muted">{{ targets.length ? t("flow.setsHint") : t("flow.noFields") }}</div>
 
-  <div v-for="(s, i) in sets" :key="i" class="set">
-    <div class="row">
+  <div v-for="(s, i) in sets" :key="i" class="set ui-well">
+    <div class="ui-row">
       <el-tree-select
         :model-value="s.path"
         :data="fieldOptions(target)"
@@ -124,7 +124,7 @@ function add() {
       :aria-label="t('flow.field')"
       @change="(v: string) => patchSet(i, { fromPath: v })"
     />
-    <div v-else-if="s.now" class="hint">{{ t("flow.nowHint") }}</div>
+    <div v-else-if="s.now" class="ui-muted">{{ t("flow.nowHint") }}</div>
     <el-input
       v-else
       :model-value="s.value"
@@ -139,27 +139,3 @@ function add() {
     {{ t("flow.addSet") }}
   </el-button>
 </template>
-
-<style scoped>
-.hd {
-  font-weight: 600;
-}
-
-.hint {
-  color: var(--muted);
-}
-
-.set {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px;
-  background: var(--surface-2);
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-</style>

@@ -29,10 +29,10 @@ const hint = computed(() => `${text.value} · ${t(outbound.value ? "log.tx" : "l
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 0 4px;
+  gap: 2px;
+  padding: 0 var(--space-1);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 16px;
   letter-spacing: 0;
 }

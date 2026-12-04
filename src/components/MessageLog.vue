@@ -6,6 +6,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { LogEntry } from "../types/session";
+import UiPanelHeader from "../ui/UiPanelHeader.vue";
 
 const props = defineProps<{
   entries: LogEntry[];
@@ -84,9 +85,7 @@ async function copy(text: string) {
 
 <template>
   <div class="log">
-    <header class="log-head">
-      <span class="title">{{ t("log.title") }}</span>
-      <span class="count">{{ filtered.length }}</span>
+    <UiPanelHeader bar :title="t('log.title')" :count="filtered.length">
       <el-select v-model="dir" size="small" style="width: 100px">
         <el-option :label="t('log.all')" value="all" />
         <el-option :label="t('log.tx')" value="tx" />
@@ -103,10 +102,10 @@ async function copy(text: string) {
       <el-button size="small" text type="danger" @click="emit('clear')">
         {{ t("log.clear") }}
       </el-button>
-    </header>
+    </UiPanelHeader>
 
     <div class="log-body" :class="{ 'has-detail': !!selected }">
-      <div ref="rows" class="rows" @scroll="onScroll">
+      <div ref="rows" class="rows ui-mono" @scroll="onScroll">
         <button
           v-for="e in filtered"
           :key="e.id"
@@ -117,22 +116,22 @@ async function copy(text: string) {
         >
           <span class="t">{{ time(e.timestampMs) }}</span>
           <span class="d">{{ dirLabel(e.direction) }}</span>
-          <span class="s">{{ e.summary }}</span>
+          <span class="ui-ellipsis" :title="e.summary">{{ e.summary }}</span>
         </button>
-        <div v-if="filtered.length === 0" class="empty">{{ t("log.empty") }}</div>
+        <div v-if="filtered.length === 0" class="ui-empty">{{ t("log.empty") }}</div>
       </div>
       <div v-if="selected" class="detail">
         <div class="detail-head">
           <div class="detail-summary">
             <span class="sf">{{ summaryTitle(selected) }}</span>
-            <span v-if="hasWbit(selected)" class="w-badge">W</span>
+            <span v-if="hasWbit(selected)" class="ui-tag is-warn">W</span>
           </div>
           <div class="detail-actions">
             <el-button
               v-if="selected.sml"
               size="small"
               text
-              @click="copy(selected.sml!)"
+              @click="copy(selected.source ?? selected.sml!)"
             >
               {{ t("log.copySml") }}
             </el-button>
@@ -148,10 +147,10 @@ async function copy(text: string) {
         </div>
         <pre
           v-if="!selected.sml && !selected.hex"
-          class="pre"
+          class="ui-code"
         >{{ selected.summary }}</pre>
-        <pre v-if="selected.sml" class="pre">{{ selected.sml }}</pre>
-        <pre v-if="selected.hex" class="pre hex">{{ selected.hex }}</pre>
+        <pre v-if="selected.sml" class="ui-code">{{ selected.sml }}</pre>
+        <pre v-if="selected.hex" class="ui-code hex">{{ selected.hex }}</pre>
       </div>
     </div>
   </div>
@@ -165,27 +164,6 @@ async function copy(text: string) {
   min-height: 0;
   border-top: 1px solid var(--border);
   background: var(--panel);
-}
-
-.log-head {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
-}
-
-.title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.count {
-  font-size: 12px;
-  color: var(--muted);
-  margin-right: auto;
 }
 
 .log-body {
@@ -202,17 +180,15 @@ async function copy(text: string) {
 
 .rows {
   overflow: auto;
-  font-family: var(--font-mono);
-  letter-spacing: 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .row {
   width: 100%;
   display: grid;
   grid-template-columns: 100px 36px 1fr;
-  gap: 8px;
-  padding: 3px 10px;
+  gap: var(--space-2);
+  padding: 2px var(--space-2);
   border: none;
   border-bottom: 1px solid var(--log-row-border);
   background: transparent;
@@ -232,16 +208,10 @@ async function copy(text: string) {
 .row.system .d { color: var(--sys-color); }
 
 .t { color: var(--muted); }
-.s {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .detail {
   border-top: 1px solid var(--border);
   overflow: auto;
-  padding: 8px 10px;
+  padding: var(--space-2) var(--space-2);
   background: var(--code-bg);
   min-height: 0;
 }
@@ -250,16 +220,16 @@ async function copy(text: string) {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
-  font-size: 12px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  font-size: var(--text-sm);
 }
 
 .detail-summary {
   display: flex;
   align-items: flex-start;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-2);
   min-width: 0;
   flex: 1 1 auto;
   font-weight: 600;
@@ -270,16 +240,6 @@ async function copy(text: string) {
   word-break: break-word;
 }
 
-.w-badge {
-  flex-shrink: 0;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1;
-  padding: 2px 5px;
-  background: var(--w-badge-bg);
-  color: var(--w-badge-fg);
-}
-
 .detail-actions {
   display: inline-flex;
   align-items: center;
@@ -287,21 +247,12 @@ async function copy(text: string) {
   flex-shrink: 0;
 }
 
-.pre {
-  margin: 0 0 8px;
-  white-space: pre-wrap;
-  word-break: break-all;
-  font-size: 12px;
-  color: var(--pre-color);
+.ui-code {
+  margin-bottom: var(--space-2);
 }
 
-.pre.hex {
+.ui-code.hex {
   color: var(--pre-hex-color);
 }
 
-.empty {
-  padding: 16px;
-  color: var(--muted);
-  font-size: 12px;
-}
 </style>

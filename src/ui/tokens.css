@@ -1,0 +1,123 @@
+/**
+ * Design tokens: the only place colors, sizes and fonts are written as literals.
+ * 设计变量：颜色、尺寸、字体的唯一定义处（IBM Carbon：4px 间距刻度、直角）。
+ */
+
+:root,
+html.light,
+html.dark {
+  --font-sans: "IBM Plex Sans", "Helvetica Neue", Arial, "PingFang SC",
+    "Microsoft YaHei", sans-serif;
+  --font-mono: "IBM Plex Mono", Menlo, Consolas, "PingFang SC",
+    "Microsoft YaHei", monospace;
+
+
+  /* spacing: padding, margin and gap use these (or 0 / 1px / 2px) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+
+  /* type: caption, body, heading */
+  --text-sm: 12px;
+  --text-md: 14px;
+  --text-lg: 16px;
+
+  /* corners are square; only status pills are round */
+  --radius-pill: 999px;
+}
+
+:root,
+html.light {
+  color-scheme: light;
+  --bg: #ffffff;
+  --panel: #ffffff;
+  --header-bg: #ffffff;
+  --border: #e0e0e0;
+  --border-strong: #8c8c8c;
+  --text: #161616;
+  --muted: #525252;
+  --link: #0f62fe;
+  --surface: #ffffff;
+  --surface-2: #f4f4f4;
+  --surface-hover: #e8e8e8;
+  --surface-active: #e0e0e0;
+  --input-bg: #f4f4f4;
+  --code-bg: #f4f4f4;
+  --tree-bg: #ffffff;
+  --btn-bg: #f4f4f4;
+  --btn-border: #e0e0e0;
+  --arr-h2e-fg: #0043ce;
+  --arr-h2e-bg: #d0e2ff;
+  --arr-e2h-fg: #684e00;
+  --arr-e2h-bg: #fcf4d6;
+  --ar-dot: #24a148;
+  --w-badge-bg: #fcf4d6;
+  --w-badge-fg: #684e00;
+  --status-ok-bg: #a7f0ba;
+  --status-ok-fg: #0e6027;
+  --status-wait-bg: #fcf4d6;
+  --status-wait-fg: #684e00;
+  --status-off-bg: #e0e0e0;
+  --status-off-fg: #525252;
+  --danger: #da1e28;
+  --ctx-bg: #ffffff;
+  --ctx-border: #e0e0e0;
+  --ctx-hover: #e8e8e8;
+  --ctx-text: #161616;
+  --log-row-border: #e0e0e0;
+  --sf-color: #0043ce;
+  --list-ty-color: #0e6027;
+  --sys-color: #525252;
+  --pre-color: #161616;
+  --pre-hex-color: #525252;
+  --shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+
+html.dark {
+  color-scheme: dark;
+  --bg: #161616;
+  --panel: #161616;
+  --header-bg: #161616;
+  --border: #393939;
+  --border-strong: #6f6f6f;
+  --text: #f4f4f4;
+  --muted: #c6c6c6;
+  --link: #78a9ff;
+  --surface: #262626;
+  --surface-2: #262626;
+  --surface-hover: #333333;
+  --surface-active: #393939;
+  --input-bg: #262626;
+  --code-bg: #262626;
+  --tree-bg: #161616;
+  --btn-bg: #262626;
+  --btn-border: #525252;
+  --arr-h2e-fg: #a6c8ff;
+  --arr-h2e-bg: #002d9c;
+  --arr-e2h-fg: #f1c21b;
+  --arr-e2h-bg: #3a3000;
+  --ar-dot: #42be65;
+  --w-badge-bg: #3a3000;
+  --w-badge-fg: #f1c21b;
+  --status-ok-bg: #044317;
+  --status-ok-fg: #6fdc8c;
+  --status-wait-bg: #3a3000;
+  --status-wait-fg: #f1c21b;
+  --status-off-bg: #393939;
+  --status-off-fg: #c6c6c6;
+  --danger: #ff8389;
+  --ctx-bg: #262626;
+  --ctx-border: #393939;
+  --ctx-hover: #393939;
+  --ctx-text: #f4f4f4;
+  --log-row-border: #262626;
+  --sf-color: #78a9ff;
+  --list-ty-color: #6fdc8c;
+  --sys-color: #c6c6c6;
+  --pre-color: #f4f4f4;
+  --pre-hex-color: #c6c6c6;
+  --shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+

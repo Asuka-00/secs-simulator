@@ -15,6 +15,7 @@ import {
   sourceLabel,
   type FlowSource,
 } from "../../utils/flowBranch";
+import UiField from "../../ui/UiField.vue";
 
 const props = defineProps<{
   clauses: BranchClause[];
@@ -66,9 +67,8 @@ function patchClause(j: number, next: Partial<BranchClause>) {
     <el-option :label="t('flow.combineAny')" value="or" />
   </el-select>
 
-  <div v-for="(c, j) in clauses" :key="j" class="clause">
-    <label v-if="pickSource">
-      {{ t("flow.source") }}
+  <div v-for="(c, j) in clauses" :key="j" class="clause ui-well">
+    <UiField v-if="pickSource" :label="t('flow.source')">
       <el-select
         :model-value="c.nodeId ?? ''"
         size="small"
@@ -78,9 +78,8 @@ function patchClause(j: number, next: Partial<BranchClause>) {
         <el-option :label="lastLabel" value="" />
         <el-option v-for="n in sources" :key="n.id" :label="sourceLabel(n, catalog, t)" :value="n.id" />
       </el-select>
-    </label>
-    <label>
-      {{ t("flow.field") }}
+    </UiField>
+    <UiField :label="t('flow.field')">
       <el-select
         :model-value="c.field === 'ack' ? 'bodyPath' : c.field"
         size="small"
@@ -90,7 +89,7 @@ function patchClause(j: number, next: Partial<BranchClause>) {
         <el-option label="SxFy" value="sxFy" />
         <el-option label="SML" value="sml" />
       </el-select>
-    </label>
+    </UiField>
     <template v-if="c.field === 'bodyPath' || c.field === 'ack'">
       <el-tree-select
         v-if="options(c).length"
@@ -111,7 +110,7 @@ function patchClause(j: number, next: Partial<BranchClause>) {
         @input="(v: string) => patchClause(j, { field: 'bodyPath', path: v, label: undefined })"
       />
     </template>
-    <div class="row">
+    <div class="ui-row">
       <el-select
         :model-value="c.op"
         size="small"
@@ -154,28 +153,6 @@ function patchClause(j: number, next: Partial<BranchClause>) {
 </template>
 
 <style scoped>
-.clause {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px;
-  background: var(--surface-2);
-}
-
-.clause label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  color: var(--muted);
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
 .op {
   width: 80px;
   flex-shrink: 0;

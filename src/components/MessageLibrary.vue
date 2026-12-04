@@ -14,6 +14,8 @@ import {
 import { sxFy } from "../types/session";
 import { messageTitle } from "../utils/messageTree";
 import DirectionMark from "./DirectionMark.vue";
+import UiPanelHeader from "../ui/UiPanelHeader.vue";
+import UiFilePicker from "../ui/UiFilePicker.vue";
 
 const { t } = useI18n();
 
@@ -37,6 +39,7 @@ const emit = defineEmits<{
 }>();
 
 const filter = ref("");
+const filePicker = ref<InstanceType<typeof UiFilePicker> | null>(null);
 const treeRef = ref<{ setCurrentKey?: (k: string | null) => void } | null>(null);
 
 const treeData = computed(() => {
@@ -125,13 +128,6 @@ function menuAction(action: string) {
   }
 }
 
-function onFile(ev: Event) {
-  const input = ev.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = "";
-  if (file) emit("importSmd", file);
-}
-
 function onDocClick() {
   hideMenu();
 }
@@ -144,10 +140,9 @@ onUnmounted(() => document.removeEventListener("click", onDocClick));
 <template>
   <div class="lib">
     <header class="lib-head">
-      <div class="title-row">
-        <span class="title">{{ t("library.title") }}</span>
-        <span class="count">{{ messages.length }}</span>
-      </div>
+      <UiPanelHeader :title="t('library.title')">
+        <span class="ui-muted">{{ messages.length }}</span>
+      </UiPanelHeader>
       <div class="tools">
         <el-input
           v-model="filter"
@@ -157,16 +152,27 @@ onUnmounted(() => document.removeEventListener("click", onDocClick));
         />
       </div>
       <div class="btns">
-        <label class="file-btn">
+        <el-button size="small" class="import" @click="filePicker?.open()">
           {{ t("library.importSmd") }}
-          <input type="file" accept=".smd,.xml,text/xml" hidden @change="onFile" />
-        </label>
-        <el-button size="small" @click="emit('add')">+</el-button>
+        </el-button>
+        <UiFilePicker
+          ref="filePicker"
+          accept=".smd,.xml,text/xml"
+          @pick="(file: File) => emit('importSmd', file)"
+        />
+        <el-button
+          size="small"
+          :title="t('library.newMessage')"
+          :aria-label="t('library.newMessage')"
+          @click="emit('add')"
+        >
+          +
+        </el-button>
       </div>
-      <div v-if="source" class="source" :title="source">{{ source }}</div>
+      <div v-if="source" class="ui-muted ui-ellipsis" :title="source">{{ source }}</div>
     </header>
 
-    <div class="tree-wrap" @contextmenu.prevent>
+    <div class="tree-wrap ui-tree" @contextmenu.prevent>
       <el-tree
         ref="treeRef"
         :data="treeData"
@@ -186,20 +192,20 @@ onUnmounted(() => document.removeEventListener("click", onDocClick));
           >
             <template v-if="data.kind === 'message' && data.message">
               <DirectionMark :direction="data.message.direction" />
-              <span class="m-sf">{{ sxFy(data.message) }}</span>
-              <span class="m-label" :title="data.label">
+              <span class="m-sf ui-mono">{{ sxFy(data.message) }}</span>
+              <span class="m-label ui-ellipsis" :title="data.label">
                 {{ messageTitle(data.message) === sxFy(data.message) ? "" : messageTitle(data.message) }}
               </span>
-              <span v-if="data.message.autoReply" class="ar-tag" :title="t('prop.autoReply')">AR</span>
-              <span v-if="data.message.wait" class="w-tag" :title="t('prop.wait')">W</span>
+              <span v-if="data.message.autoReply" class="ui-tag is-ok" :title="t('prop.autoReply')">AR</span>
+              <span v-if="data.message.wait" class="ui-tag is-warn" :title="t('prop.wait')">W</span>
             </template>
             <template v-else>
-              <span class="body-label">{{ data.label }}</span>
+              <span class="body-label ui-muted ui-mono ui-ellipsis" :title="data.label">{{ data.label }}</span>
             </template>
           </div>
         </template>
       </el-tree>
-      <div v-if="treeData.length === 0" class="empty">
+      <div v-if="treeData.length === 0" class="ui-empty">
         {{ messages.length === 0 ? t("library.emptyImport") : t("library.noMatch") }}
       </div>
     </div>
@@ -208,7 +214,7 @@ onUnmounted(() => document.removeEventListener("click", onDocClick));
     <teleport to="body">
       <ul
         v-if="menu.visible"
-        class="ctx-menu"
+        class="ui-menu"
         :style="{ left: menu.x + 'px', top: menu.y + 'px' }"
         @click.stop
       >
@@ -269,28 +275,11 @@ onUnmounted(() => document.removeEventListener("click", onDocClick));
 
 .lib-head {
   flex-shrink: 0;
-  padding: 10px;
+  padding: var(--space-2);
   border-bottom: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 8px;
-}
-
-.title-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-}
-
-.title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.count {
-  font-size: 12px;
-  color: var(--muted);
+  gap: var(--space-2);
 }
 
 .tools .el-input {
@@ -299,44 +288,17 @@ onUnmounted(() => document.removeEventListener("click", onDocClick));
 
 .btns {
   display: flex;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
-.file-btn {
+.btns .import {
   flex: 1;
-  text-align: center;
-  padding: 5px 8px;
-  font-size: 12px;
-  border: 1px solid var(--btn-border);
-  background: var(--btn-bg);
-  color: var(--text);
-  cursor: pointer;
-}
-
-.file-btn:hover {
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
-}
-
-.source {
-  font-size: 12px;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .tree-wrap {
   flex: 1;
   overflow: auto;
-  padding: 4px 0;
-}
-
-.tree-wrap :deep(.el-tree) {
-  background: transparent;
-  color: var(--text);
-  --el-tree-node-hover-bg-color: var(--surface-hover);
-  --el-tree-text-color: var(--text);
+  padding: var(--space-1) 0;
 }
 
 .tree-wrap :deep(.el-tree-node__content) {
@@ -345,89 +307,24 @@ onUnmounted(() => document.removeEventListener("click", onDocClick));
   padding: 2px 0;
 }
 
-.tree-wrap :deep(.el-tree-node.is-current > .el-tree-node__content) {
-  background: var(--surface-active);
-}
-
 .node {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   flex: 1;
   min-width: 0;
-  padding-right: 8px;
-  font-size: 12px;
+  padding-right: var(--space-2);
+  font-size: var(--text-sm);
   line-height: 1.35;
 }
 
 .m-sf {
   flex-shrink: 0;
-  font-family: var(--font-mono);
   font-weight: 600;
 }
 
 .m-label {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.body-label {
-  color: var(--muted);
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-}
-
-.empty {
-  padding: 24px 12px;
-  text-align: center;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
-}
-</style>
-
-<style>
-/* Context menu must be global (teleport) / 右键菜单需全局样式（teleport） */
-.ctx-menu {
-  position: fixed;
-  z-index: 9999;
-  min-width: 180px;
-  margin: 0;
-  padding: 4px 0;
-  list-style: none;
-  background: var(--ctx-bg);
-  border: 1px solid var(--ctx-border);
-  box-shadow: var(--shadow);
-  font-size: 12px;
-  color: var(--ctx-text);
-}
-
-.ctx-menu li {
-  padding: 6px 14px;
-  cursor: pointer;
-  user-select: none;
-}
-
-.ctx-menu li:hover:not(.disabled):not(.sep) {
-  background: var(--ctx-hover);
-}
-
-.ctx-menu li.disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.ctx-menu li.sep {
-  height: 1px;
-  padding: 0;
-  margin: 4px 8px;
-  background: var(--ctx-border);
-  cursor: default;
-}
 </style>

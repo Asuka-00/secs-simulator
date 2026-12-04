@@ -9,6 +9,7 @@ import type { BranchCase } from "../../types/flow";
 import type { PrefabMessage } from "../../types/session";
 import { branchCases, newClause, type FlowSource } from "../../utils/flowBranch";
 import FlowClauses from "./FlowClauses.vue";
+import UiPanelHeader from "../../ui/UiPanelHeader.vue";
 
 const props = defineProps<{
   data: Record<string, unknown>;
@@ -54,15 +55,14 @@ function removeCase(i: number) {
 </script>
 
 <template>
-  <div class="hint">{{ t("flow.elseHint") }}</div>
+  <div class="ui-muted">{{ t("flow.elseHint") }}</div>
 
-  <div v-for="(route, i) in cases" :key="route.id" class="route">
-    <div class="hd">
-      <span>{{ t("flow.caseN", { n: i + 1 }) }}</span>
+  <div v-for="(route, i) in cases" :key="route.id" class="route ui-card">
+    <UiPanelHeader :title="t('flow.caseN', { n: i + 1 })">
       <el-button v-if="cases.length > 1" size="small" text type="danger" @click="removeCase(i)">
         {{ t("flow.removeCase") }}
       </el-button>
-    </div>
+    </UiPanelHeader>
     <FlowClauses
       :clauses="route.clauses"
       :combinator="route.combinator"
@@ -76,25 +76,3 @@ function removeCase(i: number) {
 
   <el-button size="small" @click="addCase">{{ t("flow.addCase") }}</el-button>
 </template>
-
-<style scoped>
-.hint {
-  color: var(--muted);
-}
-
-.route {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px;
-  border: 1px solid var(--border);
-}
-
-.hd {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-weight: 600;
-}
-</style>

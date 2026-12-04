@@ -8,6 +8,7 @@ import { useI18n } from "vue-i18n";
 import { invoke } from "@tauri-apps/api/core";
 import type { SessionConfig } from "../types/session";
 import { formatEndpoint } from "../utils/appError";
+import UiField from "../ui/UiField.vue";
 
 const props = defineProps<{
   config: SessionConfig;
@@ -34,8 +35,8 @@ watch(
 );
 
 const stateClass = computed(() => {
-  if (props.open && props.hsmsState === "Selected") return "ok";
-  if (props.open) return "wait";
+  if (props.open && props.hsmsState === "Selected") return "is-ok";
+  if (props.open) return "is-wait";
   return "off";
 });
 
@@ -75,15 +76,15 @@ onMounted(async () => {
 
 <template>
   <div class="conn">
-    <div v-if="open" class="row live">
-      <strong class="live-name" :title="draft.name">{{ draft.name }}</strong>
-      <span class="summary" :title="ipHint">
+    <div v-if="open" class="ui-row live">
+      <strong class="live-name ui-ellipsis" :title="draft.name">{{ draft.name }}</strong>
+      <span class="ui-muted" :title="ipHint">
         {{ draft.role === "host" ? t("conn.host") : t("conn.equipment") }} ·
         {{ draft.mode === "passive" ? t("conn.passive") : t("conn.active") }} ·
         {{ endpoint }} · ID {{ draft.sessionId }}
       </span>
-      <span class="status" :class="stateClass">{{ t("conn.open") }} · {{ hsmsState }}</span>
-      <span v-if="draft.mode === 'passive'" class="summary live-hint">{{ ipHint }}</span>
+      <span class="ui-status" :class="stateClass">{{ t("conn.open") }} · {{ hsmsState }}</span>
+      <span v-if="draft.mode === 'passive'" class="ui-muted live-hint">{{ ipHint }}</span>
       <div class="actions">
         <el-button size="small" type="danger" :disabled="busy" :loading="busy" @click="emit('close')">
           {{ t("conn.closeBtn") }}
@@ -92,39 +93,33 @@ onMounted(async () => {
     </div>
 
     <template v-else>
-      <div class="row form">
-        <label class="field w-name">
-          {{ t("conn.name") }}
+      <div class="ui-row is-wrap form">
+        <UiField class="w-name" :label="t('conn.name')">
           <el-input v-model="draft.name" size="small" />
-        </label>
-        <label class="field w-role">
-          {{ t("conn.role") }}
+        </UiField>
+        <UiField class="w-role" :label="t('conn.role')">
           <el-select v-model="draft.role" size="small">
             <el-option :label="t('conn.equipment')" value="equipment" />
             <el-option :label="t('conn.host')" value="host" />
           </el-select>
-        </label>
-        <label class="field w-role">
-          {{ t("conn.mode") }}
+        </UiField>
+        <UiField class="w-role" :label="t('conn.mode')">
           <el-select v-model="draft.mode" size="small">
             <el-option :label="t('conn.passive')" value="passive" />
             <el-option :label="t('conn.active')" value="active" />
           </el-select>
-        </label>
-        <label class="field w-ip">
-          {{ t("conn.ip") }}
+        </UiField>
+        <UiField class="w-ip" :label="t('conn.ip')">
           <el-input v-model="draft.ip" size="small" :title="ipHint" />
-        </label>
-        <label class="field w-role">
-          {{ t("conn.port") }}
+        </UiField>
+        <UiField class="w-role" :label="t('conn.port')">
           <el-input-number v-model="draft.port" size="small" :min="1" :max="65535" controls-position="right" />
-        </label>
-        <label class="field w-sid">
-          {{ t("conn.sessionId") }}
+        </UiField>
+        <UiField class="w-sid" :label="t('conn.sessionId')">
           <el-input-number v-model="draft.sessionId" size="small" :min="0" :max="32767" controls-position="right" />
-        </label>
+        </UiField>
         <div class="actions">
-          <span class="status" :class="stateClass">{{ t("conn.closed") }} · {{ hsmsState }}</span>
+          <span class="ui-status" :class="stateClass">{{ t("conn.closed") }} · {{ hsmsState }}</span>
           <el-button size="small" :disabled="busy" @click="advanced = !advanced">
             {{ advanced ? t("conn.less") : t("conn.more") }}
           </el-button>
@@ -136,27 +131,30 @@ onMounted(async () => {
           </el-button>
         </div>
       </div>
-      <p class="ip-hint">{{ ipHint }}</p>
+      <p class="ip-hint ui-muted">{{ ipHint }}</p>
     </template>
 
-    <p v-if="activeIsLoopback && hsmsState !== 'Selected'" class="ip-warn">
+    <p v-if="activeIsLoopback && hsmsState !== 'Selected'" class="ip-warn ui-danger-text">
       {{ t("conn.activeLoopbackWarn") }}
     </p>
-    <div v-if="!open && advanced" class="row more">
-      <label>T3 <el-input-number v-model="draft.t3" size="small" :min="0.1" /></label>
-      <label>T5 <el-input-number v-model="draft.t5" size="small" :min="0.1" /></label>
-      <label>T6 <el-input-number v-model="draft.t6" size="small" :min="0.1" /></label>
-      <label>T7 <el-input-number v-model="draft.t7" size="small" :min="0.1" /></label>
-      <label>
-        {{ t("conn.linktest") }}
-        <el-switch v-model="draft.linktestEnabled" size="small" />
-      </label>
-      <el-input-number
-        v-model="draft.linktestSeconds"
-        size="small"
-        :min="1"
-        :disabled="!draft.linktestEnabled"
-      />
+    <div v-if="!open && advanced" class="ui-row is-wrap more">
+      <UiField inline label="T3"><el-input-number v-model="draft.t3" size="small" :min="0.1" /></UiField>
+      <UiField inline label="T5"><el-input-number v-model="draft.t5" size="small" :min="0.1" /></UiField>
+      <UiField inline label="T6"><el-input-number v-model="draft.t6" size="small" :min="0.1" /></UiField>
+      <UiField inline label="T7"><el-input-number v-model="draft.t7" size="small" :min="0.1" /></UiField>
+      <!-- the switch and its interval wrap together -->
+      <span class="linktest">
+        <UiField inline :label="t('conn.linktest')">
+          <el-switch v-model="draft.linktestEnabled" size="small" />
+        </UiField>
+        <el-input-number
+          v-model="draft.linktestSeconds"
+          size="small"
+          :min="1"
+          :disabled="!draft.linktestEnabled"
+          :aria-label="t('conn.linktest')"
+        />
+      </span>
     </div>
   </div>
 </template>
@@ -164,59 +162,33 @@ onMounted(async () => {
 <style scoped>
 .conn {
   flex-shrink: 0;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--border);
   background: var(--panel);
 }
 
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
 .more {
-  margin-top: 8px;
-  padding-top: 8px;
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
   border-top: 1px dashed var(--border);
 }
 
-.more label {
+.linktest {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  color: var(--muted);
-  font-size: 12px;
+  gap: var(--space-2);
 }
 
 .ip-hint {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: var(--muted);
+  margin: var(--space-2) 0 0;
 }
 
 .ip-warn {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: var(--danger);
+  margin: var(--space-1) 0 0;
 }
 
 .form {
   align-items: flex-end;
-}
-
-.field {
-  white-space: nowrap;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.field .el-input-number {
-  width: 100%;
 }
 
 .live {
@@ -229,9 +201,6 @@ onMounted(async () => {
 
 .live-name {
   max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .live > .live-hint {
@@ -239,43 +208,16 @@ onMounted(async () => {
   min-width: 0;
 }
 
-.summary {
-  color: var(--muted);
-  font-size: 12px;
-}
-
 .w-name { width: 108px; }
 .w-role { width: 98px; }
 .w-ip { width: 128px; }
 .w-sid { width: 116px; }
 
-.status {
-  font-size: 12px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--status-off-bg);
-  color: var(--status-off-fg);
-}
-
-.status.ok {
-  background: var(--status-ok-bg);
-  color: var(--status-ok-fg);
-}
-
-.status.wait {
-  background: var(--status-wait-bg);
-  color: var(--status-wait-fg);
-}
-
 .actions {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   flex-wrap: wrap;
-}
-
-.actions .el-button + .el-button {
-  margin-left: 0;
 }
 </style>

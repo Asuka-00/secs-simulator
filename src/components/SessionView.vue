@@ -20,6 +20,7 @@ import MessageLibrary from "./MessageLibrary.vue";
 import MessageLog from "./MessageLog.vue";
 import MessagePropertyDialog from "./MessagePropertyDialog.vue";
 import MessageBodyDialog from "./MessageBodyDialog.vue";
+import SmlSendDialog from "./SmlSendDialog.vue";
 import FlowWorkspace from "./flow/FlowWorkspace.vue";
 import { messageLeafLabel } from "../utils/messageTree";
 import DirectionMark from "./DirectionMark.vue";
@@ -51,6 +52,7 @@ const tab = ref<"messages" | "flow">("messages");
 
 const propOpen = ref(false);
 const bodyOpen = ref(false);
+const smlOpen = ref(false);
 const editing = ref<PrefabMessage | null>(null);
 
 const selected = computed(
@@ -256,7 +258,7 @@ function onSaveConfig(config: SessionConfig) {
       @close="emit('close')"
     />
 
-    <div class="tab-bar">
+    <div class="tab-bar ui-tabs">
       <button
         type="button"
         :class="{ on: tab === 'messages' }"
@@ -289,33 +291,36 @@ function onSaveConfig(config: SessionConfig) {
       </aside>
 
       <section class="right-col">
-        <div v-if="selected" class="selection-bar">
-          <DirectionMark :direction="selected.direction" />
-          <span class="sel-label" :title="messageLeafLabel(selected)">
-            {{ messageLeafLabel(selected) }}
-          </span>
-          <span v-if="selected.autoReply" class="ar-tag">AR</span>
-          <span v-if="selected.wait" class="w-tag">W</span>
+        <div class="selection-bar">
+          <template v-if="selected">
+            <DirectionMark :direction="selected.direction" />
+            <span class="sel-label ui-mono ui-ellipsis" :title="messageLeafLabel(selected)">
+              {{ messageLeafLabel(selected) }}
+            </span>
+            <span v-if="selected.autoReply" class="ui-tag is-ok">AR</span>
+            <span v-if="selected.wait" class="ui-tag is-warn">W</span>
+          </template>
+          <span v-else class="ui-muted">{{ t("selection.hint") }}</span>
           <div class="sel-actions">
-            <el-button size="small" @click="onEditProperty(selected)">
-              {{ t("selection.property") }}
-            </el-button>
-            <el-button size="small" @click="onEditBody(selected)">
-              {{ t("selection.body") }}
-            </el-button>
-            <el-button
-              size="small"
-              type="primary"
-              :disabled="!canSend || busy || localBusy"
-              :loading="localBusy"
-              @click="onSendMessage(selected)"
-            >
-              {{ t("selection.send") }}
-            </el-button>
+            <el-button size="small" @click="smlOpen = true">{{ t("sml.title") }}</el-button>
+            <template v-if="selected">
+              <el-button size="small" @click="onEditProperty(selected)">
+                {{ t("selection.property") }}
+              </el-button>
+              <el-button size="small" @click="onEditBody(selected)">
+                {{ t("selection.body") }}
+              </el-button>
+              <el-button
+                size="small"
+                type="primary"
+                :disabled="!canSend || busy || localBusy"
+                :loading="localBusy"
+                @click="onSendMessage(selected)"
+              >
+                {{ t("selection.send") }}
+              </el-button>
+            </template>
           </div>
-        </div>
-        <div v-else class="selection-bar muted">
-          {{ t("selection.hint") }}
         </div>
 
         <div class="log-col">
@@ -343,6 +348,7 @@ function onSaveConfig(config: SessionConfig) {
       :message="editing"
       @save="onSaveMessage"
     />
+    <SmlSendDialog v-model="smlOpen" :session-id="summary.id" :can-send="canSend" />
     <MessageBodyDialog
       v-model="bodyOpen"
       :message="editing"
@@ -357,31 +363,6 @@ function onSaveConfig(config: SessionConfig) {
   grid-template-rows: auto auto minmax(0, 1fr);
   height: 100%;
   min-height: 0;
-}
-
-.tab-bar {
-  display: flex;
-  gap: 0;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel);
-  flex-shrink: 0;
-}
-
-.tab-bar button {
-  border: none;
-  background: transparent;
-  color: var(--muted);
-  padding: 10px 20px;
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
-  border-bottom: 2px solid transparent;
-}
-
-.tab-bar button.on {
-  color: var(--text);
-  font-weight: 600;
-  border-bottom-color: var(--el-color-primary);
 }
 
 .workspace {
@@ -409,38 +390,25 @@ function onSaveConfig(config: SessionConfig) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--border);
   background: var(--panel);
   flex-shrink: 0;
   min-height: 40px;
 }
 
-.selection-bar.muted {
-  color: var(--muted);
-  font-size: 12px;
-}
-
 .sel-label {
   flex: 1;
   min-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  font-family: var(--font-mono);
+  font-size: var(--text-sm);
 }
 
 .sel-actions {
   display: flex;
-  gap: 6px;
+  gap: var(--space-2);
   flex-shrink: 0;
   margin-left: auto;
-}
-
-.sel-actions .el-button + .el-button {
-  margin-left: 0;
 }
 
 .log-col {

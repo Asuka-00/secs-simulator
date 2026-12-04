@@ -714,12 +714,12 @@ function onEdgeClick() {
       >
         {{ t("log.title") }}
       </el-button>
-      <span v-if="saving" class="muted">{{ t("flow.saving") }}</span>
+      <span v-if="saving" class="ui-muted">{{ t("flow.saving") }}</span>
     </header>
 
     <div class="body">
       <aside class="pal">
-        <div class="sec">{{ t("flow.palette") }}</div>
+        <div class="sec ui-heading">{{ t("flow.palette") }}</div>
         <div
           v-for="item in paletteTypes"
           :key="item.type"
@@ -731,7 +731,7 @@ function onEdgeClick() {
         >
           {{ item.label }}
         </div>
-        <div class="sec">{{ t("flow.catalog") }}</div>
+        <div class="sec ui-heading">{{ t("flow.catalog") }}</div>
         <el-input v-model="filter" size="small" :placeholder="t('library.filter')" />
         <div class="msgs">
           <div
@@ -744,8 +744,8 @@ function onEdgeClick() {
             @click="addSend({ kind: 'send', messageId: m.id, stream: m.stream, function: m.function, direction: m.direction, messageName: m.messageName })"
           >
             <DirectionMark :direction="m.direction" />
-            <span class="sf">{{ sxFy(m) }}</span>
-            <span class="mn" :title="m.messageName">{{ m.messageName }}</span>
+            <span class="sf ui-mono">{{ sxFy(m) }}</span>
+            <span class="mn ui-ellipsis" :title="m.messageName">{{ m.messageName }}</span>
           </div>
         </div>
       </aside>
@@ -804,8 +804,8 @@ function onEdgeClick() {
 .bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px;
+  gap: var(--space-2);
+  padding: var(--space-2);
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
 }
@@ -819,13 +819,8 @@ function onEdgeClick() {
 }
 
 .bar :deep(.el-switch__label) {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
-}
-
-.muted {
-  color: var(--muted);
-  font-size: 12px;
 }
 
 .body {
@@ -870,25 +865,22 @@ function onEdgeClick() {
 }
 
 .sec {
-  padding: 12px 12px 4px;
-  font-size: 12px;
-  font-weight: 600;
+  padding: var(--space-3) var(--space-3) var(--space-1);
   letter-spacing: 0.32px;
-  color: var(--muted);
 }
 
 .chip {
   display: block;
   width: calc(100% - 16px);
-  margin: 4px 8px;
-  padding: 8px;
+  margin: var(--space-1) var(--space-2);
+  padding: var(--space-2);
   border: 1px solid var(--border);
   background: var(--btn-bg);
   color: inherit;
   cursor: grab;
   text-align: left;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-sm);
   user-select: none;
 }
 
@@ -900,15 +892,15 @@ function onEdgeClick() {
   flex: 1 0 0;
   min-height: 120px;
   overflow: auto;
-  padding: 4px 8px 8px;
+  padding: var(--space-1) var(--space-2) var(--space-2);
 }
 
 .msg {
   display: flex;
-  gap: 8px;
-  padding: 4px 8px;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
   cursor: grab;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .msg:hover {
@@ -918,13 +910,9 @@ function onEdgeClick() {
 .sf {
   flex-shrink: 0;
   color: var(--sf-color);
-  font-family: var(--font-mono);
 }
 
 .mn {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--muted);
 }
 
@@ -936,7 +924,8 @@ function onEdgeClick() {
 
 .flow-log {
   grid-column: 2 / -1;
-  height: min(240px, 35vh);
+  /* gives way to the canvas in short windows: 240px at 800 high, 120px at the 600 minimum */
+  height: clamp(120px, 100vh - 560px, 240px);
   min-height: 0;
   min-width: 0;
 }
@@ -950,12 +939,12 @@ function onEdgeClick() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
   border-left: 2px solid var(--danger);
   background: var(--panel);
-  font-size: 12px;
+  font-size: var(--text-sm);
   word-break: break-word;
 }
 
@@ -986,10 +975,10 @@ function onEdgeClick() {
 
 .canvas :deep(.fn) {
   min-width: 160px;
-  padding: 8px 12px 12px;
+  padding: var(--space-2) var(--space-3) var(--space-3);
   border: 1px solid var(--border);
   background: var(--panel);
-  font-size: 12px;
+  font-size: var(--text-sm);
   letter-spacing: 0.32px;
 }
 
@@ -998,15 +987,15 @@ function onEdgeClick() {
 }
 
 .canvas :deep(.fn .v) {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
   letter-spacing: 0.16px;
-  margin-top: 4px;
+  margin-top: var(--space-1);
 }
 
 .canvas :deep(.fn .sub) {
   max-width: 224px;
-  margin-top: 4px;
+  margin-top: var(--space-1);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1026,14 +1015,14 @@ function onEdgeClick() {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  margin: 8px -12px -12px;
+  margin: var(--space-2) calc(-1 * var(--space-3)) calc(-1 * var(--space-3));
   border-top: 1px solid var(--border);
   text-align: center;
   color: var(--muted);
 }
 
 .canvas :deep(.fn .handles span) {
-  padding: 8px 4px;
+  padding: var(--space-2) var(--space-1);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1044,7 +1033,7 @@ function onEdgeClick() {
 }
 
 .canvas :deep(.fn.timed) {
-  padding-right: 32px;
+  padding-right: var(--space-5);
 }
 
 /* "T" marks the timeout outlet; the full word is its tooltip */

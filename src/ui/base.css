@@ -1,0 +1,44 @@
+/** Page reset and defaults. */
+
+html {
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: 1.4;
+  letter-spacing: 0.16px;
+  color: var(--text);
+  background-color: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+code,
+pre,
+textarea,
+.el-textarea__inner {
+  font-family: var(--font-mono);
+  letter-spacing: 0;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: -2px;
+}
+

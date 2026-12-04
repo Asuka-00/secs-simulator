@@ -249,8 +249,9 @@ export const useSessionStore = defineStore("session", () => {
     await invoke("app_save_state");
   }
 
-  async function exportScenario(name?: string): Promise<string> {
-    return invoke<string>("scenario_export", { name: name ?? "secs-scenario" });
+  /** Write all sessions to a file in Downloads; returns its path. */
+  async function saveScenario(): Promise<string> {
+    return invoke<string>("scenario_save");
   }
 
   async function importScenarioJson(json: string) {
@@ -260,6 +261,9 @@ export const useSessionStore = defineStore("session", () => {
       configs.value = {};
       logsBySession.value = {};
       runningBySession.value = {};
+      // ids may repeat across files; nothing remembered about them still applies
+      flowFailures.value = {};
+      lastFlow.value = {};
       activeSessionId.value = null;
       await refreshList();
       // Reload configs for all sessions
@@ -306,7 +310,7 @@ export const useSessionStore = defineStore("session", () => {
     closeSession,
     setActive,
     persistState,
-    exportScenario,
+    saveScenario,
     importScenarioJson,
   };
 });

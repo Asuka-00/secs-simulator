@@ -42,6 +42,8 @@ export interface LogEntry {
   session?: number | null;
   summary: string;
   sml?: string | null;
+  /** The same message written so it can be pasted back and sent. */
+  source?: string | null;
   hex?: string | null;
 }
 

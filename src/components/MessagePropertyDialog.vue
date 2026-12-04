@@ -8,6 +8,8 @@ import { useI18n } from "vue-i18n";
 import type { PrefabMessage } from "../types/session";
 import { sxFy } from "../types/session";
 import { isHostToEquip, messageLeafLabel } from "../utils/messageTree";
+import UiDialogTitle from "../ui/UiDialogTitle.vue";
+import UiField from "../ui/UiField.vue";
 
 const props = defineProps<{
   modelValue: boolean;
@@ -82,6 +84,7 @@ function onOk() {
 
 <template>
   <el-dialog
+    :title="t('prop.title')"
     :model-value="modelValue"
     width="420px"
     class="prop-dialog"
@@ -91,35 +94,29 @@ function onOk() {
     @update:model-value="emit('update:modelValue', $event)"
   >
     <template #header>
-      <div class="dlg-title">{{ t("prop.title") }}</div>
-      <div class="dlg-sub">{{ title }}</div>
+      <UiDialogTitle :title="t('prop.title')" :sub="title" />
     </template>
 
-    <div class="form">
-      <label class="row">
-        <span class="lbl">{{ t("prop.name") }}</span>
+    <div class="form ui-stack">
+      <UiField :label="t('prop.name')">
         <el-input v-model="draft.messageName" size="small" />
-      </label>
-      <label class="row">
-        <span class="lbl">{{ t("prop.description") }}</span>
+      </UiField>
+      <UiField :label="t('prop.description')">
         <el-input v-model="draft.description" size="small" />
-      </label>
-      <div class="row two">
-        <label>
-          <span class="lbl">{{ t("prop.stream") }}</span>
+      </UiField>
+      <div class="two">
+        <UiField :label="t('prop.stream')">
           <el-input-number v-model="draft.stream" size="small" :min="0" :max="127" controls-position="right" />
-        </label>
-        <label>
-          <span class="lbl">{{ t("prop.function") }}</span>
+        </UiField>
+        <UiField :label="t('prop.function')">
           <el-input-number v-model="draft.function" size="small" :min="0" :max="255" controls-position="right" />
-        </label>
+        </UiField>
       </div>
-      <label class="row">
-        <span class="lbl">{{ t("prop.pair") }}</span>
+      <UiField :label="t('prop.pair')">
         <el-input v-model="draft.pairName" size="small" placeholder="S2F5" />
-      </label>
+      </UiField>
 
-      <div class="checks">
+      <div class="ui-row is-wrap">
         <el-checkbox v-model="draft.wait">{{ t("prop.wait") }}</el-checkbox>
         <el-checkbox v-model="draft.autoReply">{{ t("prop.autoReply") }}</el-checkbox>
         <el-checkbox v-model="draft.noLogging">{{ t("prop.noLogging") }}</el-checkbox>
@@ -141,47 +138,16 @@ function onOk() {
 </template>
 
 <style scoped>
-.dlg-title {
-  font-weight: 600;
-  font-size: 14px;
-}
-.dlg-sub {
-  margin-top: 4px;
-  font-size: 12px;
-  color: var(--muted);
-  font-family: var(--font-mono);
-  word-break: break-all;
-}
 .form {
+  gap: var(--space-3);
+}
+
+.two {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
+  gap: var(--space-4);
 }
-.row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.row.two {
-  flex-direction: row;
-  gap: 16px;
-}
-.row.two label {
+
+.two > * {
   flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.lbl {
-  font-size: 12px;
-  color: var(--muted);
-}
-.checks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.dirs {
-  padding-top: 4px;
 }
 </style>

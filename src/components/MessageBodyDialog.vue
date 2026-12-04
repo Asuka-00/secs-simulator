@@ -17,6 +17,8 @@ import {
   newList,
   removeNode,
 } from "../utils/secsBody";
+import UiDialogTitle from "../ui/UiDialogTitle.vue";
+import UiField from "../ui/UiField.vue";
 
 const props = defineProps<{
   modelValue: boolean;
@@ -153,6 +155,7 @@ const smlPreview = computed(() => bodyTreeToSml(roots.value));
 
 <template>
   <el-dialog
+    :title="t('body.title')"
     :model-value="modelValue"
     width="720px"
     class="body-dlg"
@@ -162,13 +165,13 @@ const smlPreview = computed(() => bodyTreeToSml(roots.value));
     @update:model-value="emit('update:modelValue', $event)"
   >
     <template #header>
-      <div class="dlg-title">{{ t("body.title") }}</div>
-      <div v-if="message" class="dlg-sub">
-        {{ sxFy(message) }} · {{ message.messageName }}
-      </div>
+      <UiDialogTitle
+        :title="t('body.title')"
+        :sub="message ? `${sxFy(message)} · ${message.messageName}` : undefined"
+      />
     </template>
 
-    <div class="toolbar">
+    <div class="toolbar ui-row is-wrap">
       <el-button size="small" @click="onAddRoot">{{ t("body.addRootL") }}</el-button>
       <el-button size="small" @click="onAddListChild">{{ t("body.addChildL") }}</el-button>
       <el-button size="small" @click="onAddChild">{{ t("body.addChildLeaf") }}</el-button>
@@ -181,7 +184,7 @@ const smlPreview = computed(() => bodyTreeToSml(roots.value));
     </div>
 
     <div class="workspace">
-      <div class="tree-pane">
+      <div class="tree-pane ui-tree">
         <el-tree
           v-if="treeData.length"
           :data="treeData"
@@ -193,29 +196,26 @@ const smlPreview = computed(() => bodyTreeToSml(roots.value));
           @node-click="onNodeClick"
         >
           <template #default="{ data }">
-            <span class="tree-label" :class="{ list: data.item.type === 'L' }">
+            <span class="tree-label ui-mono" :class="{ list: data.item.type === 'L' }">
               <span class="ty">{{ data.item.type }}</span>
-              <span class="txt">{{ data.label }}</span>
+              <span class="ui-ellipsis" :title="data.label">{{ data.label }}</span>
             </span>
           </template>
         </el-tree>
-        <div v-else class="empty">{{ t("body.emptyTree") }}</div>
+        <div v-else class="ui-empty">{{ t("body.emptyTree") }}</div>
       </div>
 
-      <div class="edit-pane">
+      <div class="edit-pane ui-stack">
         <template v-if="selected">
-          <label>
-            {{ t("body.type") }}
+          <UiField :label="t('body.type')">
             <el-select v-model="selected.type" size="small" @change="onTypeChange">
               <el-option v-for="ty in ITEM_TYPES" :key="ty" :label="ty" :value="ty" />
             </el-select>
-          </label>
-          <label>
-            {{ t("body.itemName") }}
-            <el-input v-model="selected.name" size="small" placeholder="e.g. DATAID" @input="onTypeChange" />
-          </label>
-          <label v-if="selected.type.toUpperCase() !== 'L'">
-            {{ t("body.value") }}
+          </UiField>
+          <UiField :label="t('body.itemName')">
+            <el-input v-model="selected.name" size="small" :placeholder="t('body.namePlaceholder')" @input="onTypeChange" />
+          </UiField>
+          <UiField v-if="selected.type.toUpperCase() !== 'L'" :label="t('body.value')">
             <el-input
               v-model="selected.value"
               size="small"
@@ -224,20 +224,20 @@ const smlPreview = computed(() => bodyTreeToSml(roots.value));
               :placeholder="selected.type === 'A' ? t('body.phAscii') : t('body.phNum')"
               @input="onTypeChange"
             />
-          </label>
-          <div v-else class="list-hint">
+          </UiField>
+          <div v-else class="ui-muted">
             {{ t("body.listHint", { count: selected.children?.length ?? 0 }) }}
           </div>
-          <div class="preview-label">{{ t("body.label") }}</div>
+          <div class="ui-muted">{{ t("body.label") }}</div>
           <code class="preview">{{ bodyItemLabel(selected) }}</code>
         </template>
-        <div v-else class="empty">{{ t("body.selectNode") }}</div>
+        <div v-else class="ui-empty">{{ t("body.selectNode") }}</div>
       </div>
     </div>
 
     <div v-if="showSml" class="sml-box">
-      <div class="sml-title">{{ t("body.smlAuto") }}</div>
-      <pre>{{ smlPreview || t("body.empty") }}</pre>
+      <div class="sml-title ui-muted">{{ t("body.smlAuto") }}</div>
+      <pre class="ui-code">{{ smlPreview || t("body.empty") }}</pre>
     </div>
 
     <template #footer>
@@ -248,26 +248,13 @@ const smlPreview = computed(() => bodyTreeToSml(roots.value));
 </template>
 
 <style scoped>
-.dlg-title {
-  font-weight: 600;
-  font-size: 14px;
-}
-.dlg-sub {
-  margin-top: 4px;
-  font-size: 12px;
-  color: var(--muted, #8b919a);
-  font-family: var(--font-mono);
-}
 .toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 10px;
+  margin-bottom: var(--space-3);
 }
 .workspace {
   display: grid;
   grid-template-columns: 1fr 240px;
-  gap: 12px;
+  gap: var(--space-3);
   min-height: 320px;
   max-height: 420px;
 }
@@ -275,21 +262,13 @@ const smlPreview = computed(() => bodyTreeToSml(roots.value));
   border: 1px solid var(--border);
   overflow: auto;
   background: var(--tree-bg);
-  padding: 6px 0;
-}
-.tree-pane :deep(.el-tree) {
-  background: transparent;
-  color: var(--text);
-  --el-tree-node-hover-bg-color: var(--surface-hover);
-}
-.tree-pane :deep(.el-tree-node.is-current > .el-tree-node__content) {
-  background: var(--surface-active);
+  padding: var(--space-2) 0;
 }
 .tree-label {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
   font-family: var(--font-mono);
   min-width: 0;
 }
@@ -301,63 +280,30 @@ const smlPreview = computed(() => bodyTreeToSml(roots.value));
 .tree-label.list .ty {
   color: var(--list-ty-color);
 }
-.tree-label .txt {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .edit-pane {
   border: 1px solid var(--border);
-  padding: 10px;
+  padding: var(--space-2);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-2);
   background: var(--panel);
   overflow: auto;
 }
-.edit-pane label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--muted);
-}
-.list-hint {
-  font-size: 12px;
-  color: var(--muted);
-}
-.preview-label {
-  font-size: 12px;
-  color: var(--muted);
-}
 .preview {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--sf-color);
   word-break: break-all;
 }
-.empty {
-  padding: 24px 12px;
-  text-align: center;
-  color: var(--muted);
-  font-size: 12px;
-}
 .sml-box {
-  margin-top: 10px;
+  margin-top: var(--space-2);
   border: 1px solid var(--border);
-  padding: 8px;
+  padding: var(--space-2);
   background: var(--code-bg);
 }
 .sml-title {
-  font-size: 12px;
-  color: var(--muted);
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
 }
 .sml-box pre {
-  margin: 0;
-  font-size: 12px;
-  white-space: pre-wrap;
-  word-break: break-all;
-  color: var(--pre-color);
   max-height: 120px;
   overflow: auto;
 }

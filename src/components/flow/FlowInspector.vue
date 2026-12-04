@@ -8,6 +8,8 @@ import { isHostToEquip, messageLeafLabel, sortTransactions } from "../../utils/m
 import FlowClauses from "./FlowClauses.vue";
 import FlowFieldSets from "./FlowFieldSets.vue";
 import FlowBranchEditor from "./FlowBranchEditor.vue";
+import UiPanelHeader from "../../ui/UiPanelHeader.vue";
+import UiField from "../../ui/UiField.vue";
 
 interface InspNode {
   id: string;
@@ -73,32 +75,32 @@ function set(key: string, value: unknown) {
 </script>
 
 <template>
-  <div class="insp">
+  <div class="insp ui-stack">
     <template v-if="edge">
-      <div class="hd">
-        <span>{{ t("flow.inspEdge") }}</span>
+      <UiPanelHeader :title="t('flow.inspEdge')">
         <el-button size="small" text type="danger" @click="emit('removeEdge')">
           {{ t("flow.deleteEdge") }}
         </el-button>
-      </div>
+      </UiPanelHeader>
     </template>
     <template v-else-if="node">
-      <div class="hd">
-        <span>{{
-          ty === "trigger"
-            ? t("flow.nodeTrigger")
-            : ty === "send"
-              ? t("flow.nodeSend")
-              : ty === "delay"
-                ? t("flow.nodeDelay")
-                : ty === "wait"
-                  ? t("flow.nodeWait")
-                  : t("flow.nodeBranch")
-        }}</span>
+      <UiPanelHeader
+        :title="
+          ty === 'trigger'
+            ? t('flow.nodeTrigger')
+            : ty === 'send'
+              ? t('flow.nodeSend')
+              : ty === 'delay'
+                ? t('flow.nodeDelay')
+                : ty === 'wait'
+                  ? t('flow.nodeWait')
+                  : t('flow.nodeBranch')
+        "
+      >
         <el-button size="small" text type="danger" @click="emit('remove')">
           {{ t("flow.deleteNode") }}
         </el-button>
-      </div>
+      </UiPanelHeader>
 
       <template v-if="ty === 'trigger'">
         <el-select
@@ -112,8 +114,7 @@ function set(key: string, value: unknown) {
           <el-option :label="t('flow.kindInterval')" value="interval" />
         </el-select>
         <template v-if="node.data.kind === 'onInbound'">
-          <label class="field">
-            {{ t("flow.inboundMsg") }}
+          <UiField :label="t('flow.inboundMsg')">
             <el-select
               :model-value="inbound?.id"
               size="small"
@@ -132,9 +133,9 @@ function set(key: string, value: unknown) {
                 :value="m.id"
               />
             </el-select>
-          </label>
+          </UiField>
           <template v-if="node.data.stream != null">
-            <div class="hint">{{ t("flow.inboundHint") }}</div>
+            <div class="ui-muted">{{ t("flow.inboundHint") }}</div>
             <FlowClauses
               :clauses="(node.data.clauses as BranchClause[]) ?? []"
               :combinator="node.data.combinator as 'and' | 'or' | undefined"
@@ -147,7 +148,7 @@ function set(key: string, value: unknown) {
         </template>
         <div
           v-if="node.data.kind && node.data.kind !== 'manual'"
-          class="hint"
+          class="ui-muted"
         >
           {{ t("flow.triggerAutoHint") }}
         </div>
@@ -164,13 +165,13 @@ function set(key: string, value: unknown) {
 
       <template v-else-if="ty === 'send'">
         <div class="send-drop">
-          <div class="hint">{{ t("flow.sendHint") }}</div>
-          <div class="mono">
+          <div class="ui-muted">{{ t("flow.sendHint") }}</div>
+          <div class="ui-mono">
             S{{ node.data.stream ?? "?" }}F{{ node.data.function ?? "?" }}
             <span v-if="node.data.messageName"> · {{ node.data.messageName }}</span>
           </div>
         </div>
-        <div class="hint">
+        <div class="ui-muted">
           {{ expectsReply(node.data, catalog) ? t("flow.sendTimeoutHint") : t("flow.noReplyHint") }}
         </div>
         <FlowFieldSets
@@ -183,20 +184,21 @@ function set(key: string, value: unknown) {
       </template>
 
       <template v-else-if="ty === 'delay'">
-        <el-input-number
-          :model-value="(node.data.ms as number) ?? 0"
-          size="small"
-          :min="0"
-          :step="100"
-          controls-position="right"
-          @change="(v: number | undefined) => set('ms', v ?? 0)"
-        />
+        <UiField :label="t('flow.delayMs')">
+          <el-input-number
+            :model-value="(node.data.ms as number) ?? 0"
+            size="small"
+            :min="0"
+            :step="100"
+            controls-position="right"
+            @change="(v: number | undefined) => set('ms', v ?? 0)"
+          />
+        </UiField>
       </template>
 
       <template v-else-if="ty === 'wait'">
-        <div class="row">
-          <label class="field">
-          {{ "Stream" }}
+        <div class="wait-ids ui-row">
+          <UiField label="Stream">
           <el-input-number
             :model-value="(node.data.stream as number) ?? 1"
             size="small"
@@ -205,9 +207,8 @@ function set(key: string, value: unknown) {
             controls-position="right"
             @change="(v: number | undefined) => set('stream', v ?? 1)"
           />
-        </label>
-          <label class="field">
-          {{ "Function" }}
+        </UiField>
+          <UiField label="Function">
           <el-input-number
             :model-value="(node.data.function as number) ?? 1"
             size="small"
@@ -216,10 +217,9 @@ function set(key: string, value: unknown) {
             controls-position="right"
             @change="(v: number | undefined) => set('function', v ?? 1)"
           />
-        </label>
+        </UiField>
         </div>
-        <label class="field">
-          {{ t("flow.timeoutMs") }}
+        <UiField :label="t('flow.timeoutMs')">
           <el-input-number
           :model-value="(node.data.timeoutMs as number) ?? 45000"
           size="small"
@@ -228,7 +228,7 @@ function set(key: string, value: unknown) {
           controls-position="right"
           @change="(v: number | undefined) => set('timeoutMs', v ?? 45000)"
         />
-        </label>
+        </UiField>
       </template>
 
       <FlowBranchEditor
@@ -240,59 +240,25 @@ function set(key: string, value: unknown) {
         @remove-outlet="(h) => emit('removeOutlet', h)"
       />
     </template>
-    <div v-else class="empty">{{ t("flow.inspHint") }}</div>
+    <div v-else class="ui-muted">{{ t("flow.inspHint") }}</div>
   </div>
 </template>
 
 <style scoped>
 .insp {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  font-size: 12px;
   min-height: 0;
   overflow: auto;
+  padding: var(--space-3);
+  font-size: var(--text-sm);
 }
 
-.hd {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-weight: 600;
-}
-
-.empty,
-.hint,
-.sub {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.row {
-  display: flex;
-  gap: 8px;
-}
-
-.field {
-  display: flex;
+.wait-ids > * {
   flex: 1;
-  flex-direction: column;
-  gap: 4px;
-  color: var(--muted);
-}
-
-.field .el-input-number {
-  width: 100%;
-}
-
-.mono {
-  font-family: var(--font-mono);
 }
 
 .send-drop {
   min-height: 72px;
-  padding: 8px;
+  padding: var(--space-2);
   border: 1px dashed var(--border);
   background: var(--surface-2);
 }

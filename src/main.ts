@@ -15,7 +15,7 @@ import "element-plus/theme-chalk/dark/css-vars.css";
 import App from "./App.vue";
 import { i18n } from "./i18n";
 import "./theme"; // apply theme before paint / 渲染前应用主题
-import "./styles.css";
+import "./ui/index.css";
 
 const app = createApp(App);
 app.use(createPinia());

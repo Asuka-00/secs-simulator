@@ -9,6 +9,8 @@ import { ElMessage, ElMessageBox } from "element-plus";
 import zhCn from "element-plus/es/locale/lang/zh-cn";
 import en from "element-plus/es/locale/lang/en";
 import { getVersion } from "@tauri-apps/api/app";
+import { invoke } from "@tauri-apps/api/core";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useSessionStore } from "./stores/session";
 import SessionView from "./components/SessionView.vue";
@@ -25,6 +27,8 @@ import {
 } from "./theme";
 import { checkAppUpdate } from "./utils/updater";
 import { formatEndpoint, parseAppError } from "./utils/appError";
+import UiPanelHeader from "./ui/UiPanelHeader.vue";
+import UiFilePicker from "./ui/UiFilePicker.vue";
 
 const { t, locale } = useI18n();
 const store = useSessionStore();
@@ -136,6 +140,7 @@ onMounted(async () => {
         ElMessage.success(`[${e.payload.sessionId.slice(0, 8)}] ${e.payload.message}`);
       }
     });
+    void showLoadNotice().catch(() => {});
     try {
       appVersion.value = await getVersion();
     } catch {
@@ -271,9 +276,64 @@ async function onRefreshLogs() {
 async function onPersist() {
   try {
     await store.persistState();
-  } catch {
-    /* ignore */
+  } catch (e) {
+    // a silent failure here would lose the edits on quit
+    ElMessage.error({ message: t("msg.saveFailed", { error: String(e) }), grouping: true });
   }
+}
+
+const scenarioPicker = ref<InstanceType<typeof UiFilePicker> | null>(null);
+
+function onScenario(command: string) {
+  if (command === "export") void exportScenario();
+  else scenarioPicker.value?.open();
+}
+
+async function exportScenario() {
+  try {
+    const path = await store.saveScenario();
+    await ElMessageBox.confirm(t("scenario.saved", { path }), t("scenario.title"), {
+      confirmButtonText: t("scenario.reveal"),
+      cancelButtonText: t("scenario.done"),
+    });
+    await revealItemInDir(path);
+  } catch (e) {
+    if (e !== "cancel" && e !== "close") ElMessage.error(String(e));
+  }
+}
+
+async function onScenarioFile(file: File) {
+  if (store.sessions.some((s) => s.open)) {
+    ElMessage.warning(t("scenario.closeFirst"));
+    return;
+  }
+  try {
+    await ElMessageBox.confirm(t("scenario.replace", { name: file.name }), t("scenario.title"), {
+      type: "warning",
+    });
+  } catch {
+    return; // cancelled / 用户取消
+  }
+  try {
+    // keep a copy of what is about to be replaced
+    const backup = await store.saveScenario();
+    await store.importScenarioJson(await file.text());
+    await store.persistState();
+    ElMessage.success({ message: t("scenario.imported", { path: backup }), duration: 8000, showClose: true });
+  } catch (e) {
+    ElMessage.error(t("scenario.importFailed", { error: String(e) }));
+  }
+}
+
+/** Tell the user if the saved state was damaged or unreadable at startup. */
+async function showLoadNotice() {
+  const notice = await invoke<{ kind: string; path: string; error: string } | null>("app_load_notice");
+  if (!notice) return;
+  await ElMessageBox.alert(
+    `${t(`msg.state.${notice.kind}`, { path: notice.path })}\n\n${notice.error}`,
+    t("msg.stateTitle"),
+    { type: "warning" },
+  ).catch(() => {});
 }
 </script>
 
@@ -284,7 +344,7 @@ async function onPersist() {
         <div class="brand">
           <img class="brand-logo" src="/logo.svg" alt="" />
           <span class="brand-title">{{ t("app.title") }}</span>
-          <span class="brand-sub">{{ t("app.subtitle") }}</span>
+          <span class="ui-muted">{{ t("app.subtitle") }}</span>
         </div>
         <div class="header-meta">
           <el-select
@@ -306,6 +366,16 @@ async function onPersist() {
             <el-option :label="t('app.zh')" value="zh-CN" />
             <el-option :label="t('app.en')" value="en-US" />
           </el-select>
+          <el-dropdown trigger="click" @command="onScenario">
+            <el-button size="small">{{ t("scenario.title") }}</el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="export">{{ t("scenario.export") }}</el-dropdown-item>
+                <el-dropdown-item command="import">{{ t("scenario.import") }}</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <UiFilePicker ref="scenarioPicker" accept=".json" @pick="onScenarioFile" />
           <el-button
             size="small"
             :loading="updateBusy"
@@ -322,9 +392,7 @@ async function onPersist() {
 
       <div class="app-body">
         <aside class="sidebar">
-          <div class="sidebar-head">
-            <span>{{ t("app.sessions") }}</span>
-            <div class="sidebar-actions">
+          <UiPanelHeader bar :title="t('app.sessions')">
               <el-button
                 size="small"
                 :title="t('app.pairTitle')"
@@ -335,29 +403,41 @@ async function onPersist() {
               <el-button size="small" type="primary" :loading="store.busy" @click="onAdd">
                 +
               </el-button>
-            </div>
-          </div>
+          </UiPanelHeader>
           <div class="session-list">
-            <button
+            <div
               v-for="s in store.sessions"
               :key="s.id"
-              type="button"
               class="session-item"
               :class="{ active: s.id === store.activeSessionId }"
-              @click="store.selectSession(s.id)"
             >
-              <span
-                class="dot"
-                :class="{
-                  on: s.open && s.hsmsState === 'Selected',
-                  wait: s.open && s.hsmsState !== 'Selected',
-                }"
-              />
-              <span class="name">{{ s.name }}</span>
-              <span class="state">{{ s.hsmsState }}</span>
-              <button type="button" class="rm" @click.stop="onRemove(s.id)">×</button>
-            </button>
-            <div v-if="store.sessions.length === 0" class="sidebar-empty">
+              <button
+                type="button"
+                class="pick"
+                :aria-current="s.id === store.activeSessionId || undefined"
+                @click="store.selectSession(s.id)"
+              >
+                <span
+                  class="ui-dot"
+                  :class="{
+                    'is-ok': s.open && s.hsmsState === 'Selected',
+                    'is-wait': s.open && s.hsmsState !== 'Selected',
+                  }"
+                />
+                <span class="name ui-ellipsis" :title="s.name">{{ s.name }}</span>
+                <span class="ui-muted">{{ s.hsmsState }}</span>
+              </button>
+              <button
+                type="button"
+                class="rm"
+                :title="t('app.removeNamed', { name: s.name })"
+                :aria-label="t('app.removeNamed', { name: s.name })"
+                @click="onRemove(s.id)"
+              >
+                ×
+              </button>
+            </div>
+            <div v-if="store.sessions.length === 0" class="ui-empty">
               {{ t("app.noSessions") }}
             </div>
           </div>
@@ -399,7 +479,7 @@ async function onPersist() {
   align-items: center;
   justify-content: space-between;
   height: 48px;
-  padding: 0 16px;
+  padding: 0 var(--space-4);
   border-bottom: 1px solid var(--border);
   background: var(--header-bg);
   flex-shrink: 0;
@@ -408,7 +488,7 @@ async function onPersist() {
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2);
 }
 
 .brand-logo {
@@ -418,18 +498,13 @@ async function onPersist() {
 
 .brand-title {
   font-weight: 600;
-  font-size: 14px;
-}
-
-.brand-sub {
-  color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-md);
 }
 
 .header-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .lang-select {
@@ -455,22 +530,6 @@ async function onPersist() {
   flex-shrink: 0;
 }
 
-.sidebar-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--border);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.sidebar-actions {
-  display: flex;
-  gap: 4px;
-}
-
 .session-list {
   flex: 1;
   overflow: auto;
@@ -478,14 +537,20 @@ async function onPersist() {
 }
 
 .session-item {
-  width: 100%;
-  display: grid;
-  grid-template-columns: 10px 1fr auto auto;
-  align-items: center;
-  gap: 6px;
-  padding: 12px;
-  border: none;
+  display: flex;
+  align-items: stretch;
   border-bottom: 1px solid var(--border);
+}
+
+.pick {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-2) var(--space-3) var(--space-3);
+  border: none;
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -502,31 +567,8 @@ async function onPersist() {
   box-shadow: inset 3px 0 0 var(--el-color-primary);
 }
 
-.dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--status-off-fg);
-}
-
-.dot.on {
-  background: var(--ar-dot);
-}
-
-.dot.wait {
-  background: var(--status-wait-fg);
-}
-
 .name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-}
-
-.state {
-  color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .rm {
@@ -534,15 +576,9 @@ async function onPersist() {
   background: transparent;
   color: var(--danger);
   cursor: pointer;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1;
-  padding: 0 2px;
-}
-
-.sidebar-empty {
-  padding: 16px 8px;
-  color: var(--muted);
-  font-size: 12px;
+  padding: 0 var(--space-3) 0 var(--space-1);
 }
 
 .main-panel {

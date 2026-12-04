@@ -1,0 +1,207 @@
+/**
+ * Shared classes for new and existing screens. See ./README.md.
+ * 通用样式类：新界面优先用这里的类，而不是在组件里重写。
+ */
+
+/* ---- text ---- */
+.ui-muted {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.ui-heading {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.ui-danger-text {
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
+.ui-mono {
+  font-family: var(--font-mono);
+  letter-spacing: 0;
+}
+
+/* give the element a `title` too, so the full text is one hover away */
+.ui-ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- layout ---- */
+.ui-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ui-row.is-wrap {
+  flex-wrap: wrap;
+}
+
+.ui-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* a set of controls that belong together: gray well, or outlined */
+.ui-well,
+.ui-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.ui-well {
+  background: var(--surface-2);
+}
+
+.ui-card {
+  border: 1px solid var(--border);
+}
+
+.ui-empty {
+  padding: var(--space-4);
+  text-align: center;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.ui-code {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: var(--text-sm);
+  color: var(--pre-color);
+}
+
+/* ---- marks ---- */
+.ui-tag {
+  flex-shrink: 0;
+  padding: 1px var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.ui-tag.is-ok {
+  background: var(--status-ok-bg);
+  color: var(--status-ok-fg);
+}
+
+.ui-tag.is-warn {
+  background: var(--w-badge-bg);
+  color: var(--w-badge-fg);
+}
+
+.ui-status {
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm);
+  background: var(--status-off-bg);
+  color: var(--status-off-fg);
+}
+
+.ui-status.is-ok {
+  background: var(--status-ok-bg);
+  color: var(--status-ok-fg);
+}
+
+.ui-status.is-wait {
+  background: var(--status-wait-bg);
+  color: var(--status-wait-fg);
+}
+
+.ui-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--status-off-fg);
+}
+
+.ui-dot.is-ok {
+  background: var(--ar-dot);
+}
+
+.ui-dot.is-wait {
+  background: var(--status-wait-fg);
+}
+
+/* ---- navigation, trees, menus ---- */
+.ui-tabs {
+  display: flex;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.ui-tabs button {
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: var(--space-3) var(--space-4);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-md);
+  cursor: pointer;
+}
+
+.ui-tabs button.on {
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: var(--el-color-primary);
+}
+
+.ui-tree .el-tree {
+  background: transparent;
+  color: var(--text);
+  --el-tree-node-hover-bg-color: var(--surface-hover);
+  --el-tree-text-color: var(--text);
+}
+
+.ui-tree .el-tree-node.is-current > .el-tree-node__content {
+  background: var(--surface-active);
+}
+
+/* context menu: teleport it to <body> */
+.ui-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 180px;
+  margin: 0;
+  padding: var(--space-1) 0;
+  list-style: none;
+  background: var(--ctx-bg);
+  border: 1px solid var(--ctx-border);
+  box-shadow: var(--shadow);
+  font-size: var(--text-sm);
+  color: var(--ctx-text);
+}
+
+.ui-menu li {
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+  user-select: none;
+}
+
+.ui-menu li:hover:not(.disabled):not(.sep) {
+  background: var(--ctx-hover);
+}
+
+.ui-menu li.disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.ui-menu li.sep {
+  height: 1px;
+  padding: 0;
+  margin: var(--space-1) var(--space-2);
+  background: var(--ctx-border);
+  cursor: default;
+}
