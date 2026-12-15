@@ -5,6 +5,7 @@ mod body_tree;
 mod data_item;
 mod smd;
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use secs4rs::hsms::HsmsMessage;
@@ -15,9 +16,10 @@ use uuid::Uuid;
 
 use crate::error::AppResult;
 use crate::session::config::Role;
-pub use body_tree::leaf_text;
-use body_tree::{body_tree_to_secs2, set_leaf, BodyItem};
+pub use body_tree::{interpolate_text, leaf_text, secs2_to_body_tree};
+use body_tree::{body_tree_to_secs2, interpolate_tree, set_leaf, BodyItem};
 use data_item::body_tree_to_sml;
+pub use smd::export_smd_xml;
 use smd::parse_smd_xml;
 
 /// Bundled example dictionary. New sessions load this by default.
@@ -94,14 +96,73 @@ impl PrefabMessage {
 
     /// The body with some leaf values replaced, as `(path, value)`.
     pub fn body_secs2_with(&self, values: &[(&str, &str)]) -> AppResult<Secs2> {
-        if values.is_empty() {
+        let empty = HashMap::new();
+        self.body_secs2_with_vars(values, &empty)
+    }
+
+    /// The body with leaf overrides and `{{var}}` interpolation using session variables.
+    pub fn body_secs2_with_vars(
+        &self,
+        values: &[(&str, &str)],
+        vars: &HashMap<String, String>,
+    ) -> AppResult<Secs2> {
+        if values.is_empty() && vars.is_empty() {
             return self.body_secs2();
         }
-        let mut tree = self.body_tree.clone();
+        if !self.body_tree.is_empty() {
+            let mut tree = self.body_tree.clone();
+            for (path, value) in values {
+                set_leaf(&mut tree, path, value)?;
+            }
+            interpolate_tree(&mut tree, vars);
+            return body_tree_to_secs2(&tree);
+        }
+        if values.is_empty() {
+            let interpolated = interpolate_text(&self.body_sml, vars);
+            return parse_body_sml(&interpolated);
+        }
+        // Fallback: parse SML into tree so leaf overrides still work
+        let base = parse_body_sml(&self.body_sml)?;
+        let mut tree = secs2_to_body_tree(&base);
         for (path, value) in values {
             set_leaf(&mut tree, path, value)?;
         }
+        interpolate_tree(&mut tree, vars);
         body_tree_to_secs2(&tree)
+    }
+
+    /// Build an editable prefab message from an SML string (e.g. captured in log).
+    pub fn from_sml(sml: &str, direction: String, name: Option<String>) -> AppResult<Self> {
+        let parsed = crate::sml_bridge::parse_sml(sml)?;
+        let stream = parsed.get_stream();
+        let function = parsed.get_function();
+        let wait = parsed.wbit();
+        let body_tree = secs2_to_body_tree(parsed.secs2());
+        let body_sml = body_tree_to_sml(&body_tree);
+        let pair_fn = if function > 0 && function % 2 == 0 {
+            function - 1
+        } else {
+            function
+        };
+        let sx = format!("S{stream}F{function}");
+        let message_name = name
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("{sx}_Log"));
+        Ok(Self {
+            id: Uuid::new_v4().to_string(),
+            message_name,
+            description: String::new(),
+            pair_name: format!("S{stream}F{pair_fn}"),
+            stream,
+            function,
+            direction,
+            wait,
+            auto_reply: false,
+            no_logging: false,
+            body_sml,
+            body_tree,
+        })
     }
 
     /// Prefer structured tree; fall back to SML.
@@ -173,6 +234,25 @@ impl MessageCatalog {
         self.source = source.into();
         self.messages = parsed;
         Ok(n)
+    }
+
+    /// Export entire catalog to GWGEM-style `.SMD` XML text.
+    pub fn export_smd(&self) -> String {
+        export_smd_xml(&self.messages)
+    }
+
+    /// Whether logging should be suppressed for a DATA message based on catalog `no_logging`.
+    pub fn should_suppress_log(&self, role: &Role, stream: i32, function: i32, is_tx: bool) -> bool {
+        self.messages.iter().any(|m| {
+            m.stream == stream
+                && m.function == function
+                && m.no_logging
+                && if is_tx {
+                    m.is_outbound_for(role)
+                } else {
+                    m.is_inbound_for(role)
+                }
+        })
     }
 
     /// Find inbound primary with AutoReply for received SxFy.
@@ -254,6 +334,31 @@ pub fn parse_body_sml(body: &str) -> AppResult<Secs2> {
     Ok(msg.secs2().clone())
 }
 
+/// Resolve catalog auto-reply for an inbound DATA primary (protocol-agnostic).
+pub fn resolve_catalog_auto_reply(
+    stream: i32,
+    function: i32,
+    wbit: bool,
+    catalog: &MessageCatalog,
+    role: &Role,
+    vars: &HashMap<String, String>,
+) -> Option<(i32, i32, String, Secs2)> {
+    // Only reply to W-bit primaries (or odd functions that expect reply).
+    if !wbit && function % 2 == 0 {
+        return None;
+    }
+    let req = catalog.find_auto_reply_primary(role, stream, function)?;
+    let reply = catalog.find_reply_for(role, req)?;
+    let body = reply.body_secs2_with_vars(&[], vars).ok()?;
+    let note = format!(
+        "auto-reply {} → {} ({})",
+        req.sx_fy(),
+        reply.sx_fy(),
+        reply.message_name
+    );
+    Some((reply.stream, reply.function, note, body))
+}
+
 /// Try catalog auto-reply for a received DATA primary.
 pub fn try_catalog_auto_reply(
     comm: &HsmsSsCommunicator,
@@ -264,26 +369,17 @@ pub fn try_catalog_auto_reply(
     if !primary.is_data_message() {
         return None;
     }
-    // Only reply to W-bit primaries (or odd functions that expect reply).
-    if !primary.wbit() && primary.get_function() % 2 == 0 {
-        return None;
-    }
-
-    let stream = primary.get_stream();
-    let function = primary.get_function();
-    let req = catalog.find_auto_reply_primary(role, stream, function)?;
-    let reply = catalog.find_reply_for(role, req)?;
-    let body = match reply.body_secs2() {
-        Ok(b) => b,
-        Err(_) => return None,
-    };
-    match comm.send_data_reply(primary, reply.stream, reply.function, false, body) {
-        Ok(()) => Some(format!(
-            "auto-reply {} → {} ({})",
-            req.sx_fy(),
-            reply.sx_fy(),
-            reply.message_name
-        )),
+    let vars = HashMap::new();
+    let (stream, function, note, body) = resolve_catalog_auto_reply(
+        primary.get_stream(),
+        primary.get_function(),
+        primary.wbit(),
+        catalog,
+        role,
+        &vars,
+    )?;
+    match comm.send_data_reply(primary, stream, function, false, body) {
+        Ok(()) => Some(note),
         Err(_) => None,
     }
 }

@@ -1,5 +1,7 @@
 //! Message log + SML send commands.
 
+use tauri::{AppHandle, Manager};
+
 use crate::error::{AppError, AppResult};
 use crate::session::log::{export_logs, LogEntry, LogExportFormat};
 use crate::session::{SessionManager, SharedSessionManager};
@@ -37,6 +39,41 @@ pub fn session_export_logs(
     let guard = manager.lock().map_err(lock_err)?;
     let entries = guard.get_logs(&id)?;
     export_logs(&entries, format).map_err(AppError::Message)
+}
+
+/// Write session logs directly to the Downloads folder and return the file path.
+#[tauri::command]
+pub fn session_save_logs(
+    app: AppHandle,
+    manager: tauri::State<'_, SharedSessionManager>,
+    id: String,
+    format: LogExportFormat,
+) -> AppResult<String> {
+    let (content, session_name) = {
+        let guard = manager.lock().map_err(lock_err)?;
+        let entries = guard.get_logs(&id)?;
+        let name = guard
+            .get_config(&id)
+            .map(|c| c.name)
+            .unwrap_or_else(|_| "session".into());
+        (export_logs(&entries, format).map_err(AppError::Message)?, name)
+    };
+    let safe: String = session_name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let stem = if safe.trim_matches('_').is_empty() { "session" } else { safe.trim_matches('_') };
+    let ext = match format {
+        LogExportFormat::Json => "json",
+        LogExportFormat::Text => "txt",
+    };
+    let filename = format!(
+        "{stem}-logs-{}.{ext}",
+        chrono::Local::now().format("%Y%m%d-%H%M%S")
+    );
+    let path = app.path().download_dir().map_err(lock_err)?.join(filename);
+    std::fs::write(&path, content).map_err(|e| AppError::Message(format!("write logs: {e}")))?;
+    Ok(path.display().to_string())
 }
 
 /// Validate SML without sending.

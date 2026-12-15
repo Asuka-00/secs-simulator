@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
 
-pub const MAX_WALK_STEPS: u32 = 128;
+pub const MAX_WALK_STEPS: u32 = 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -109,7 +109,7 @@ pub struct SendData {
     pub sets: Vec<FieldSet>,
 }
 
-/// One field of an outgoing body: fixed `value`, the time, or copied from what `node_id` received.
+/// One field of an outgoing body: fixed `value`, the time, a session variable, or copied from what `node_id` received.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FieldSet {
@@ -119,6 +119,9 @@ pub struct FieldSet {
     /// Send the local time, in the session's clock format.
     #[serde(default)]
     pub now: bool,
+    /// Read value from a session variable.
+    #[serde(default)]
+    pub var_name: Option<String>,
     #[serde(default)]
     pub node_id: Option<String>,
     #[serde(default)]
@@ -126,6 +129,26 @@ pub struct FieldSet {
     /// Field name picked in the UI; only used in error text.
     #[serde(default)]
     pub label: Option<String>,
+}
+
+/// Mutate a session variable: `set`, `inc`, `dec`, or `copy` from an upstream message leaf.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetVarData {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "default_set_op")]
+    pub op: String,
+    #[serde(default)]
+    pub value: String,
+    #[serde(default)]
+    pub node_id: Option<String>,
+    #[serde(default)]
+    pub from_path: Option<String>,
+}
+
+fn default_set_op() -> String {
+    "set".into()
 }
 
 #[derive(Debug, Clone, Deserialize)]

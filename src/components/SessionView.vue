@@ -7,6 +7,7 @@ import { computed, onMounted, provide, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { invoke } from "@tauri-apps/api/core";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import type {
   LogEntry,
   MessageCatalog,
@@ -53,6 +54,7 @@ const tab = ref<"messages" | "flow">("messages");
 const propOpen = ref(false);
 const bodyOpen = ref(false);
 const smlOpen = ref(false);
+const smlPrefill = ref<{ text: string; seq: number } | null>(null);
 const editing = ref<PrefabMessage | null>(null);
 
 const selected = computed(
@@ -241,6 +243,61 @@ async function onToggleAutoReply(id: string, value: boolean) {
   }
 }
 
+async function onExportSmd() {
+  try {
+    const path = await invoke<string>("session_save_smd", { id: props.summary.id });
+    await ElMessageBox.confirm(t("msg.smdSaved", { path }), t("library.exportSmd"), {
+      confirmButtonText: t("scenario.reveal"),
+      cancelButtonText: t("scenario.done"),
+    });
+    await revealItemInDir(path);
+  } catch (e) {
+    if (e !== "cancel" && e !== "close") ElMessage.error(String(e));
+  }
+}
+
+async function onExportLogs(format: "text" | "json") {
+  try {
+    const path = await invoke<string>("session_save_logs", {
+      id: props.summary.id,
+      format,
+    });
+    await ElMessageBox.confirm(t("log.exported", { path }), t("log.export"), {
+      confirmButtonText: t("scenario.reveal"),
+      cancelButtonText: t("scenario.done"),
+    });
+    await revealItemInDir(path);
+  } catch (e) {
+    if (e !== "cancel" && e !== "close") ElMessage.error(String(e));
+  }
+}
+
+function onResendSml(text: string) {
+  smlPrefill.value = { text, seq: (smlPrefill.value?.seq ?? 0) + 1 };
+  smlOpen.value = true;
+}
+
+async function onSaveLogToLibrary(entry: LogEntry) {
+  const sml = entry.source ?? entry.sml;
+  if (!sml) return;
+  try {
+    const res = await invoke<{ message: PrefabMessage; catalog: MessageCatalog }>(
+      "session_add_message_from_sml",
+      {
+        id: props.summary.id,
+        sml,
+        logDir: entry.direction,
+      },
+    );
+    catalog.value = res.catalog;
+    selectedId.value = res.message.id;
+    emit("persist");
+    ElMessage.success(t("msg.addedFromLog", { name: res.message.messageName }));
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
+
 function onSaveConfig(config: SessionConfig) {
   emit("save", config);
 }
@@ -249,6 +306,7 @@ function onSaveConfig(config: SessionConfig) {
 <template>
   <div class="session-view">
     <ConnectionBar
+      :session-id="summary.id"
       :config="config"
       :open="summary.open"
       :hsms-state="summary.hsmsState"
@@ -256,6 +314,8 @@ function onSaveConfig(config: SessionConfig) {
       @save="onSaveConfig"
       @open="emit('open', $event)"
       @close="emit('close')"
+      @refresh-logs="emit('refreshLogs')"
+      @persist="emit('persist')"
     />
 
     <div class="tab-bar ui-tabs">
@@ -280,6 +340,7 @@ function onSaveConfig(config: SessionConfig) {
           :can-send="canSend"
           @select="selectedId = $event"
           @import-smd="onImportSmd"
+          @export-smd="onExportSmd"
           @add="onAdd"
           @edit-property="onEditProperty"
           @edit-body="onEditBody"
@@ -328,6 +389,9 @@ function onSaveConfig(config: SessionConfig) {
             :entries="logs"
             :session-name="summary.name"
             @clear="emit('clearLogs')"
+            @export="onExportLogs"
+            @resend-sml="onResendSml"
+            @save-to-library="onSaveLogToLibrary"
           />
         </div>
       </section>
@@ -340,6 +404,9 @@ function onSaveConfig(config: SessionConfig) {
       :can-run="canSend"
       :logs="logs"
       @clear-logs="emit('clearLogs')"
+      @export-logs="onExportLogs"
+      @resend-sml="onResendSml"
+      @save-to-library="onSaveLogToLibrary"
       @persist="emit('persist')"
     />
 
@@ -348,7 +415,12 @@ function onSaveConfig(config: SessionConfig) {
       :message="editing"
       @save="onSaveMessage"
     />
-    <SmlSendDialog v-model="smlOpen" :session-id="summary.id" :can-send="canSend" />
+    <SmlSendDialog
+      v-model="smlOpen"
+      :session-id="summary.id"
+      :can-send="canSend"
+      :prefill="smlPrefill"
+    />
     <MessageBodyDialog
       v-model="bodyOpen"
       :message="editing"

@@ -67,6 +67,7 @@ html.light {
   --ctx-hover: #e8e8e8;
   --ctx-text: #161616;
   --log-row-border: #e0e0e0;
+  --log-paired-bg: #edf5ff;
   --sf-color: #0043ce;
   --list-ty-color: #0e6027;
   --sys-color: #525252;
@@ -113,6 +114,7 @@ html.dark {
   --ctx-hover: #393939;
   --ctx-text: #f4f4f4;
   --log-row-border: #262626;
+  --log-paired-bg: #1c2d42;
   --sf-color: #78a9ff;
   --list-ty-color: #6fdc8c;
   --sys-color: #c6c6c6;

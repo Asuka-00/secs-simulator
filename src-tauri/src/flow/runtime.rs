@@ -8,14 +8,15 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use secs4rs::hsms::HsmsMessage;
 use tauri::AppHandle;
 
 use crate::catalog::MessageCatalog;
 use crate::error::{AppError, AppResult};
 use crate::session::config::{ClockType, Role};
 use crate::session::log::LogEntry;
-use crate::session::runtime::{emit_session_event, push_log, SessionEvent};
+use crate::session::runtime::{
+    emit_session_event, push_log, SessionEvent, SharedVars, WireMessage,
+};
 use crate::session::{SessionManager, SharedSessionManager};
 
 use super::eval::{eval_trigger, NodeResult};
@@ -26,7 +27,7 @@ const MAX_QUEUED: usize = 100;
 const MAX_INBOX: usize = 1000;
 
 /// Received messages a run's wait nodes have not consumed yet, oldest first.
-type Inbox = Arc<Mutex<VecDeque<HsmsMessage>>>;
+type Inbox = Arc<Mutex<VecDeque<WireMessage>>>;
 
 struct RunHandle {
     stop: Arc<AtomicBool>,
@@ -34,7 +35,7 @@ struct RunHandle {
     /// SxFy the flow waits for; nothing else enters the inbox.
     waits: Vec<(i32, i32)>,
     /// Inbound triggers that arrived while running; run one after another.
-    queued: VecDeque<HsmsMessage>,
+    queued: VecDeque<WireMessage>,
 }
 
 fn waits_of(flow: &Flow) -> Vec<(i32, i32)> {
@@ -53,6 +54,7 @@ pub struct FlowRuntime {
     app: Option<AppHandle>,
     stop: Arc<AtomicBool>,
     flows: Arc<Mutex<Vec<Flow>>>,
+    vars: SharedVars,
     running: Arc<Mutex<HashMap<String, RunHandle>>>,
     last_hsms: Arc<Mutex<String>>,
 }
@@ -61,6 +63,7 @@ impl FlowRuntime {
     pub fn new(
         session_id: impl Into<String>,
         flows: Vec<Flow>,
+        vars: SharedVars,
         manager: SharedSessionManager,
         app: Option<AppHandle>,
     ) -> Self {
@@ -70,6 +73,7 @@ impl FlowRuntime {
             app,
             stop: Arc::new(AtomicBool::new(false)),
             flows: Arc::new(Mutex::new(flows)),
+            vars,
             running: Arc::new(Mutex::new(HashMap::new())),
             last_hsms: Arc::new(Mutex::new(String::new())),
         };
@@ -135,7 +139,7 @@ impl FlowRuntime {
         }
     }
 
-    pub fn on_inbound(&self, msg: &HsmsMessage) {
+    pub fn on_inbound(&self, msg: &WireMessage) {
         if !msg.is_data_message() {
             return;
         }
@@ -151,7 +155,8 @@ impl FlowRuntime {
                 }
             }
         }
-        let received = NodeResult::from_hsms(msg);
+        let received = NodeResult::from_wire(msg);
+        let vars_snap = self.vars.lock().map(|g| g.clone()).unwrap_or_default();
         for f in self.flows_snapshot() {
             if !f.enabled || !f.matches_inbound(stream, function) {
                 continue;
@@ -159,7 +164,7 @@ impl FlowRuntime {
             let Some(t) = f.trigger_data() else {
                 continue;
             };
-            let (hit, why) = eval_trigger(&t.combinator, &t.clauses, &received);
+            let (hit, why) = eval_trigger(&t.combinator, &t.clauses, &received, &vars_snap);
             if hit {
                 let _ = self.start_inner(&f.id, Some(msg.clone()), false);
             } else {
@@ -190,7 +195,7 @@ impl FlowRuntime {
     fn start_inner(
         &self,
         flow_id: &str,
-        start: Option<HsmsMessage>,
+        start: Option<WireMessage>,
         fail_if_running: bool,
     ) -> AppResult<()> {
         if self.stop.load(Ordering::SeqCst) {
@@ -254,7 +259,7 @@ impl FlowRuntime {
     fn run_queue(
         &self,
         mut flow: Flow,
-        mut start: Option<HsmsMessage>,
+        mut start: Option<WireMessage>,
         inbox: Inbox,
         run_stop: Arc<AtomicBool>,
     ) {
@@ -278,7 +283,7 @@ impl FlowRuntime {
     }
 
     /// Pop the next trigger, or release the flow; one lock so none slips in between.
-    fn next_queued(&self, flow_id: &str, run_stop: &AtomicBool) -> Option<(Flow, HsmsMessage)> {
+    fn next_queued(&self, flow_id: &str, run_stop: &AtomicBool) -> Option<(Flow, WireMessage)> {
         // re-read: the flow may have been edited, disabled or deleted while running
         let flow = self
             .flows_snapshot()
@@ -304,7 +309,7 @@ impl FlowRuntime {
     fn run_once(
         &self,
         flow: &Flow,
-        start: Option<HsmsMessage>,
+        start: Option<WireMessage>,
         inbox: &Inbox,
         run_stop: &Arc<AtomicBool>,
     ) -> String {
@@ -318,16 +323,41 @@ impl FlowRuntime {
         let received = RefCell::new(start.iter().cloned().collect::<Vec<_>>());
         // the node a failure happened at
         let current = RefCell::new(String::new());
+        let mut vars_local = self.vars.lock().map(|g| g.clone()).unwrap_or_default();
         let result = walk(
             flow,
-            start.as_ref().map(NodeResult::from_hsms),
-            |data| {
+            start.as_ref().map(NodeResult::from_wire),
+            &mut vars_local,
+            |updated| {
+                if let Ok(mut g) = self.vars.lock() {
+                    *g = updated.clone();
+                }
+                if let Ok(mut m) = self.manager.lock() {
+                    if let Some(s) = m.session_mut(&self.session_id) {
+                        s.vars = updated.clone();
+                    }
+                }
+                emit_session_event(
+                    &self.app,
+                    SessionEvent::vars_updated(&self.session_id, updated.clone()),
+                );
+            },
+            |data, vars_snap| {
                 let handled = received.borrow().clone();
-                send_until_stop(&mgr, &sid, data, handled, inbox, global_stop, run_stop)
+                send_until_stop(
+                    &mgr,
+                    &sid,
+                    data,
+                    vars_snap,
+                    handled,
+                    inbox,
+                    global_stop,
+                    run_stop,
+                )
             },
             |wd| {
                 let msg = wait_inbound(inbox, wd, global_stop, run_stop)?;
-                let result = NodeResult::from_hsms(&msg);
+                let result = NodeResult::from_wire(&msg);
                 received.borrow_mut().push(msg);
                 Ok(result)
             },
@@ -414,7 +444,7 @@ fn wait_inbound(
     wd: &WaitData,
     global: &AtomicBool,
     run: &AtomicBool,
-) -> AppResult<HsmsMessage> {
+) -> AppResult<WireMessage> {
     let deadline = Instant::now() + Duration::from_millis(wd.timeout_ms.max(1));
     loop {
         if global.load(Ordering::SeqCst) || run.load(Ordering::SeqCst) {
@@ -497,7 +527,8 @@ fn send_until_stop(
     manager: &SharedSessionManager,
     session_id: &str,
     data: &SendData,
-    handled: Vec<HsmsMessage>,
+    vars: &HashMap<String, String>,
+    handled: Vec<WireMessage>,
     inbox: &Inbox,
     global: &AtomicBool,
     run: &AtomicBool,
@@ -506,9 +537,10 @@ fn send_until_stop(
     let mgr = Arc::clone(manager);
     let sid = session_id.to_string();
     let data = data.clone();
+    let vars = vars.clone();
     let inbox = Arc::clone(inbox);
     thread::spawn(move || {
-        let _ = tx.send(resolve_and_send(&mgr, &sid, &data, &handled, &inbox));
+        let _ = tx.send(resolve_and_send(&mgr, &sid, &data, &vars, &handled, &inbox));
     });
     loop {
         if global.load(Ordering::SeqCst) || run.load(Ordering::SeqCst) {
@@ -528,7 +560,8 @@ fn resolve_and_send(
     manager: &SharedSessionManager,
     session_id: &str,
     data: &SendData,
-    handled: &[HsmsMessage],
+    vars: &HashMap<String, String>,
+    handled: &[WireMessage],
     inbox: &Inbox,
 ) -> AppResult<Option<NodeResult>> {
     // only the message being sent is copied out, not the whole catalog
@@ -550,7 +583,7 @@ fn resolve_and_send(
         .iter()
         .map(|s| (s.path.as_str(), if s.now { now.as_str() } else { s.value.as_str() }))
         .collect();
-    let body = msg.body_secs2_with(&values)?;
+    let body = msg.body_secs2_with_vars(&values, vars)?;
     let stream = msg.stream;
     let function = msg.function;
     let wbit = msg.wait;
@@ -568,7 +601,7 @@ fn resolve_and_send(
     // Only a reply is judgeable; without one, branches must not read our own body.
     let reply =
         SessionManager::send_data_to(manager, session_id, stream, function, wbit, body, to)?;
-    Ok(reply.map(|r| NodeResult::from_hsms(&r)))
+    Ok(reply.map(|r| NodeResult::from_wire(&r)))
 }
 
 #[cfg(test)]

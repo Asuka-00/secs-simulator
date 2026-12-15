@@ -1,12 +1,14 @@
 //! Branch compare + SECS-II body path extract.
 
-use secs4rs::hsms::HsmsMessage;
+use std::collections::HashMap;
+
 use secs4rs::secs2::Secs2;
 
-use crate::catalog::leaf_text;
+use crate::catalog::{interpolate_text, leaf_text};
 use crate::error::{AppError, AppResult};
+use crate::session::runtime::WireMessage;
 
-use super::model::{BranchCase, BranchClause, BranchData, FieldSet};
+use super::model::{BranchCase, BranchClause, BranchData, FieldSet, SetVarData};
 
 #[derive(Debug, Clone)]
 pub struct NodeResult {
@@ -21,7 +23,7 @@ impl NodeResult {
         format!("S{}F{}", self.stream, self.function)
     }
 
-    pub fn from_hsms(msg: &HsmsMessage) -> Self {
+    pub fn from_wire(msg: &WireMessage) -> Self {
         let body = msg.secs2().clone();
         Self {
             stream: msg.get_stream(),
@@ -116,35 +118,115 @@ pub fn compare(op: &str, left: &str, right: &str) -> bool {
     }
 }
 
-/// Turn copied fields into the received values, so sending only deals with fixed text.
+/// Turn copied / variable fields into concrete values, so sending only deals with fixed text.
 pub fn resolve_copies(
     sets: &mut [FieldSet],
-    ctx: &std::collections::HashMap<String, NodeResult>,
+    ctx: &HashMap<String, NodeResult>,
+    vars: &HashMap<String, String>,
 ) -> AppResult<()> {
     for set in sets {
-        let Some(id) = set.node_id.take().filter(|s| !s.is_empty()) else {
-            continue;
-        };
-        let from = set.from_path.as_deref().unwrap_or("");
-        set.value = ctx
-            .get(&id)
-            .and_then(|r| item_at_path(&r.body, from))
-            .and_then(|item| leaf_text(&item))
-            .ok_or_else(|| {
+        if let Some(var_name) = set.var_name.take().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+            set.value = vars.get(&var_name).cloned().ok_or_else(|| {
                 let name = set.label.as_deref().unwrap_or(&set.path);
-                // better to stop than to send a blank the peer would take as real
-                AppError::Message(format!("cannot copy into {name}: no received value there"))
+                AppError::Message(format!("cannot set {name}: variable `{var_name}` is not set"))
             })?;
+            set.node_id = None;
+            continue;
+        }
+        if let Some(id) = set.node_id.take().filter(|s| !s.is_empty()) {
+            let from = set.from_path.as_deref().unwrap_or("");
+            set.value = ctx
+                .get(&id)
+                .and_then(|r| item_at_path(&r.body, from))
+                .and_then(|item| leaf_text(&item))
+                .ok_or_else(|| {
+                    let name = set.label.as_deref().unwrap_or(&set.path);
+                    // better to stop than to send a blank the peer would take as real
+                    AppError::Message(format!("cannot copy into {name}: no received value there"))
+                })?;
+            continue;
+        }
+        if !set.now {
+            set.value = interpolate_text(&set.value, vars);
+        }
     }
     Ok(())
+}
+
+/// Apply a `setVar` node to the session variable map; returns the resulting value.
+pub fn apply_set_var(
+    data: &SetVarData,
+    last_id: Option<&str>,
+    ctx: &HashMap<String, NodeResult>,
+    vars: &mut HashMap<String, String>,
+) -> AppResult<String> {
+    let key = data.name.trim();
+    if key.is_empty() {
+        return Err(AppError::Message("setVar node missing variable name".into()));
+    }
+    let next = match data.op.as_str() {
+        "inc" | "dec" => {
+            let cur_raw = vars.get(key).map(|s| s.as_str()).unwrap_or("0").trim();
+            let step_raw = if data.value.trim().is_empty() { "1" } else { data.value.trim() };
+            let sign: i64 = if data.op == "dec" { -1 } else { 1 };
+            if let (Ok(cur), Ok(step)) = (cur_raw.parse::<i64>(), step_raw.parse::<i64>()) {
+                cur.saturating_add(step.saturating_mul(sign)).to_string()
+            } else if let (Ok(cur), Ok(step)) = (cur_raw.parse::<f64>(), step_raw.parse::<f64>()) {
+                (cur + step * (sign as f64)).to_string()
+            } else {
+                return Err(AppError::Message(format!(
+                    "cannot {} variable `{key}` (`{cur_raw}` by `{step_raw}`)",
+                    data.op
+                )));
+            }
+        }
+        "copy" => {
+            let id = data
+                .node_id
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .or(last_id)
+                .ok_or_else(|| AppError::Message(format!("setVar `{key}`: no upstream message to copy from")))?;
+            let from = data.from_path.as_deref().unwrap_or("");
+            ctx.get(id)
+                .and_then(|r| item_at_path(&r.body, from))
+                .and_then(|item| leaf_text(&item))
+                .ok_or_else(|| AppError::Message(format!("setVar `{key}`: no received value at `{from}`")))?
+        }
+        _ => interpolate_text(&data.value, vars),
+    };
+    vars.insert(key.to_string(), next.clone());
+    Ok(next)
 }
 
 /// Result of one condition plus a short explanation for the log.
 pub fn eval_clause(
     clause: &BranchClause,
     last_id: Option<&str>,
-    ctx: &std::collections::HashMap<String, NodeResult>,
+    ctx: &HashMap<String, NodeResult>,
+    vars: &HashMap<String, String>,
 ) -> (bool, String) {
+    let op_str = match clause.op.as_str() {
+        "ne" => "!=",
+        "gt" => ">",
+        "lt" => "<",
+        "contains" => "contains",
+        _ => "==",
+    };
+    let right = interpolate_text(&clause.value, vars);
+    if clause.field == "var" {
+        let var_name = clause.path.as_deref().unwrap_or("").trim();
+        if var_name.is_empty() {
+            return (false, "variable name empty".into());
+        }
+        let Some(left) = vars.get(var_name) else {
+            return (false, format!("var {var_name} not set"));
+        };
+        let ok = compare(&clause.op, left, &right);
+        let shown: String = left.chars().take(40).collect();
+        let mark = if ok { "yes" } else { "no" };
+        return (ok, format!("var {var_name}={shown} (want {op_str} {right}: {mark})"));
+    }
     let id = clause
         .node_id
         .as_deref()
@@ -167,17 +249,10 @@ pub fn eval_clause(
     let Some(left) = field_value(result, &clause.field, clause.path.as_deref()) else {
         return (false, format!("{sx} {name} not found"));
     };
-    let ok = compare(&clause.op, &left, &clause.value);
-    let op = match clause.op.as_str() {
-        "ne" => "!=",
-        "gt" => ">",
-        "lt" => "<",
-        "contains" => "contains",
-        _ => "==",
-    };
+    let ok = compare(&clause.op, &left, &right);
     let shown: String = left.chars().take(40).collect();
     let mark = if ok { "yes" } else { "no" };
-    (ok, format!("{sx} {name}={shown} (want {op} {}: {mark})", clause.value))
+    (ok, format!("{sx} {name}={shown} (want {op_str} {right}: {mark})"))
 }
 
 /// All or any of the conditions (`combinator`); no conditions always holds.
@@ -185,11 +260,12 @@ fn eval_all(
     combinator: &str,
     clauses: &[BranchClause],
     last_id: Option<&str>,
-    ctx: &std::collections::HashMap<String, NodeResult>,
+    ctx: &HashMap<String, NodeResult>,
+    vars: &HashMap<String, String>,
 ) -> (bool, Vec<String>) {
     let results: Vec<(bool, String)> = clauses
         .iter()
-        .map(|c| eval_clause(c, last_id, ctx))
+        .map(|c| eval_clause(c, last_id, ctx, vars))
         .collect();
     let hit = if results.is_empty() {
         true
@@ -202,9 +278,14 @@ fn eval_all(
 }
 
 /// Whether a received message meets the inbound trigger's conditions, and why.
-pub fn eval_trigger(combinator: &str, clauses: &[BranchClause], received: &NodeResult) -> (bool, String) {
-    let ctx = std::collections::HashMap::from([("in".to_string(), received.clone())]);
-    let (hit, why) = eval_all(combinator, clauses, Some("in"), &ctx);
+pub fn eval_trigger(
+    combinator: &str,
+    clauses: &[BranchClause],
+    received: &NodeResult,
+    vars: &HashMap<String, String>,
+) -> (bool, String) {
+    let ctx = HashMap::from([("in".to_string(), received.clone())]);
+    let (hit, why) = eval_all(combinator, clauses, Some("in"), &ctx, vars);
     (hit, why.join(", "))
 }
 
@@ -212,7 +293,8 @@ pub fn eval_trigger(combinator: &str, clauses: &[BranchClause], received: &NodeR
 pub fn eval_branch(
     data: &BranchData,
     last_id: Option<&str>,
-    ctx: &std::collections::HashMap<String, NodeResult>,
+    ctx: &HashMap<String, NodeResult>,
+    vars: &HashMap<String, String>,
 ) -> (String, String) {
     let legacy;
     let cases: &[BranchCase] = if data.cases.is_empty() {
@@ -227,7 +309,7 @@ pub fn eval_branch(
     };
     let mut tried = Vec::new();
     for (index, case) in cases.iter().enumerate() {
-        let (hit, why) = eval_all(&case.combinator, &case.clauses, last_id, ctx);
+        let (hit, why) = eval_all(&case.combinator, &case.clauses, last_id, ctx, vars);
         if hit {
             return (case.id.clone(), format!("{} -> #{}", why.join(", "), index + 1));
         }
@@ -314,17 +396,19 @@ mod tests {
 
     #[test]
     fn branch_and_or() {
-        let mut ctx = std::collections::HashMap::new();
+        let mut ctx = HashMap::new();
+        let vars = HashMap::new();
         ctx.insert("s1".into(), commack(0));
         let (ok, bad) = (clause("eq", "0"), clause("eq", "1"));
-        assert_eq!(eval_branch(&two_way("and", vec![ok.clone()]), None, &ctx).0, "then");
-        assert_eq!(eval_branch(&two_way("and", vec![ok.clone(), bad.clone()]), None, &ctx).0, "else");
-        assert_eq!(eval_branch(&two_way("or", vec![ok, bad]), None, &ctx).0, "then");
+        assert_eq!(eval_branch(&two_way("and", vec![ok.clone()]), None, &ctx, &vars).0, "then");
+        assert_eq!(eval_branch(&two_way("and", vec![ok.clone(), bad.clone()]), None, &ctx, &vars).0, "else");
+        assert_eq!(eval_branch(&two_way("or", vec![ok, bad]), None, &ctx, &vars).0, "then");
     }
 
     #[test]
     fn branch_multiway_takes_first_match_and_explains() {
-        let mut ctx = std::collections::HashMap::new();
+        let mut ctx = HashMap::new();
+        let vars = HashMap::new();
         ctx.insert("s1".into(), commack(2));
         let case = |id: &str, value: &str| BranchCase {
             id: id.into(),
@@ -333,18 +417,51 @@ mod tests {
         };
         let mut data = two_way("and", vec![]);
         data.cases = vec![case("a", "0"), case("b", "0x02"), case("c", "2")];
-        let (handle, why) = eval_branch(&data, None, &ctx);
+        let (handle, why) = eval_branch(&data, None, &ctx, &vars);
         assert_eq!(handle, "b");
         assert!(why.contains("COMMACK=2") && why.ends_with("-> #2"), "{why}");
         data.cases = vec![case("a", "0")];
-        assert_eq!(eval_branch(&data, None, &ctx).0, "else");
+        assert_eq!(eval_branch(&data, None, &ctx, &vars).0, "else");
         let mut unnamed = clause("eq", "2");
         unnamed.label = None;
-        assert!(eval_clause(&unnamed, None, &ctx).1.contains("first value=2"));
+        assert!(eval_clause(&unnamed, None, &ctx, &vars).1.contains("first value=2"));
         // nothing received yet: say so instead of silently taking else
-        let (handle, why) = eval_branch(&data, None, &std::collections::HashMap::new());
+        let (handle, why) = eval_branch(&data, None, &HashMap::new(), &vars);
         assert_eq!(handle, "else");
         assert!(why.contains("no reply to check"), "{why}");
+    }
+
+    #[test]
+    fn set_var_and_branch_var_clause() {
+        let mut vars = HashMap::new();
+        let ctx = HashMap::new();
+        let set = SetVarData {
+            name: "count".into(),
+            op: "set".into(),
+            value: "1".into(),
+            node_id: None,
+            from_path: None,
+        };
+        assert_eq!(apply_set_var(&set, None, &ctx, &mut vars).unwrap(), "1");
+        let inc = SetVarData {
+            name: "count".into(),
+            op: "inc".into(),
+            value: "2".into(),
+            node_id: None,
+            from_path: None,
+        };
+        assert_eq!(apply_set_var(&inc, None, &ctx, &mut vars).unwrap(), "3");
+        let c = BranchClause {
+            node_id: None,
+            field: "var".into(),
+            path: Some("count".into()),
+            op: "lt".into(),
+            value: "5".into(),
+            label: None,
+        };
+        let (ok, why) = eval_clause(&c, None, &ctx, &vars);
+        assert!(ok, "{why}");
+        assert!(why.contains("var count=3"));
     }
 
     #[test]

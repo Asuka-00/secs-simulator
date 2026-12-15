@@ -20,9 +20,12 @@ use crate::flow::{Flow, FlowRuntime};
 use crate::persistence::{
     AppPersistState, AppSettings, ScenarioFile, SessionSnapshot,
 };
-use config::SessionConfig;
-use log::{LogEntry, SessionLog};
-use runtime::{emit_session_event, push_log, SessionEvent, SessionRuntime};
+use config::{ConnectionMode, Role, SessionConfig};
+use log::{LogDirection, LogEntry, SessionLog};
+use runtime::{
+    emit_session_event, new_shared_vars, push_log, synthetic_secs1_tx_log, SessionEvent,
+    SessionRuntime, WireMessage,
+};
 
 /// Frontend-facing session summary.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,6 +46,7 @@ pub struct Session {
     pub logs: SessionLog,
     pub catalog: MessageCatalog,
     pub flows: Vec<Flow>,
+    pub vars: HashMap<String, String>,
     runtime: Option<SessionRuntime>,
     flow_rt: Option<FlowRuntime>,
 }
@@ -94,6 +98,7 @@ impl SessionManager {
                 config: s.config.clone(),
                 catalog: s.catalog.clone(),
                 flows: s.flows.clone(),
+                vars: s.vars.clone(),
             })
             .collect();
         sessions.sort_by(|a, b| a.config.name.cmp(&b.config.name).then(a.id.cmp(&b.id)));
@@ -131,6 +136,7 @@ impl SessionManager {
                 logs: SessionLog::new(self.settings.log_capacity.max(1)),
                 catalog: snap.catalog,
                 flows: snap.flows,
+                vars: snap.vars,
                 runtime: None,
                 flow_rt: None,
             };
@@ -182,6 +188,7 @@ impl SessionManager {
             logs: SessionLog::new(capacity),
             catalog: crate::catalog::default_catalog(),
             flows: Vec::new(),
+            vars: HashMap::new(),
             runtime: None,
             flow_rt: None,
         };
@@ -200,6 +207,73 @@ impl SessionManager {
             ));
         }
         self.sessions.remove(id);
+        Ok(())
+    }
+
+    /// Clone a session (config, catalog, flows, vars) with a fresh ID.
+    pub fn duplicate(&mut self, id: &str, suffix: &str) -> AppResult<SessionSummary> {
+        let src = self
+            .sessions
+            .get(id)
+            .ok_or_else(|| AppError::Message(format!("session not found: {id}")))?;
+        let mut config = src.config.clone();
+        config.name = format!("{}{}", config.name, suffix);
+        let catalog = src.catalog.clone();
+        let flows = src.flows.clone();
+        let vars = src.vars.clone();
+        let new_id = Uuid::new_v4().to_string();
+        let capacity = self.settings.log_capacity.max(1);
+        let session = Session {
+            id: new_id.clone(),
+            config,
+            open: false,
+            hsms_state: "NotConnected".into(),
+            logs: SessionLog::new(capacity),
+            catalog,
+            flows,
+            vars,
+            runtime: None,
+            flow_rt: None,
+        };
+        let summary = session.summary();
+        self.sessions.insert(new_id, session);
+        Ok(summary)
+    }
+
+    pub fn get_vars(&self, id: &str) -> AppResult<HashMap<String, String>> {
+        self.sessions
+            .get(id)
+            .map(|s| s.vars.clone())
+            .ok_or_else(|| AppError::Message(format!("session not found: {id}")))
+    }
+
+    pub fn set_vars(
+        &mut self,
+        id: &str,
+        vars: HashMap<String, String>,
+    ) -> AppResult<HashMap<String, String>> {
+        let session = self
+            .sessions
+            .get_mut(id)
+            .ok_or_else(|| AppError::Message(format!("session not found: {id}")))?;
+        session.vars = vars.clone();
+        if let Some(rt) = session.runtime.as_ref() {
+            if let Ok(mut g) = rt.vars.lock() {
+                *g = vars.clone();
+            }
+        }
+        Ok(vars)
+    }
+
+    pub fn set_ar_delay(&mut self, id: &str, delay_ms: u64) -> AppResult<()> {
+        let session = self
+            .sessions
+            .get_mut(id)
+            .ok_or_else(|| AppError::Message(format!("session not found: {id}")))?;
+        session.config.ar_delay_ms = delay_ms;
+        if let Some(rt) = session.runtime.as_ref() {
+            rt.set_ar_delay(delay_ms);
+        }
         Ok(())
     }
 
@@ -303,6 +377,41 @@ impl SessionManager {
         Ok((n, cat))
     }
 
+    pub fn export_smd(&self, id: &str) -> AppResult<String> {
+        let session = self
+            .sessions
+            .get(id)
+            .ok_or_else(|| AppError::Message(format!("session not found: {id}")))?;
+        Ok(session.catalog.export_smd())
+    }
+
+    pub fn add_message_from_sml(
+        &mut self,
+        id: &str,
+        sml: &str,
+        log_dir: Option<&str>,
+        name: Option<String>,
+    ) -> AppResult<(PrefabMessage, MessageCatalog)> {
+        let session = self
+            .sessions
+            .get_mut(id)
+            .ok_or_else(|| AppError::Message(format!("session not found: {id}")))?;
+        let is_tx = matches!(log_dir, Some("tx" | "TX"));
+        let direction = match (&session.config.role, is_tx) {
+            (Role::Host, true) | (Role::Equipment, false) => "H->E".to_string(),
+            (Role::Host, false) | (Role::Equipment, true) => "H<-E".to_string(),
+        };
+        let msg = PrefabMessage::from_sml(sml, direction, name)?;
+        session.catalog.upsert(msg.clone());
+        let cat = session.catalog.clone();
+        if let Some(rt) = session.runtime.as_ref() {
+            if let Ok(mut c) = rt.catalog.lock() {
+                *c = Arc::new(cat.clone());
+            }
+        }
+        Ok((msg, cat))
+    }
+
     pub fn get_logs(&self, id: &str) -> AppResult<Vec<LogEntry>> {
         self.sessions
             .get(id)
@@ -396,13 +505,13 @@ impl SessionManager {
         Ok(())
     }
 
-    /// Open HSMS for session (background select/retry). Emits `session-event` when `app` set.
+    /// Open HSMS/SECS-I for session (background select/retry). Emits `session-event` when `app` set.
     pub fn open_session(
         manager: &SharedSessionManager,
         id: &str,
         app: Option<AppHandle>,
     ) -> AppResult<SessionSummary> {
-        let (config, catalog, flows) = {
+        let (config, catalog, flows, vars_init) = {
             let mut guard = manager
                 .lock()
                 .map_err(|e| AppError::Message(e.to_string()))?;
@@ -417,14 +526,23 @@ impl SessionManager {
                 session.config.clone(),
                 session.catalog.clone(),
                 session.flows.clone(),
+                session.vars.clone(),
             )
         };
 
-        let flow_rt = FlowRuntime::new(id, flows, Arc::clone(manager), app.clone());
+        let shared_vars = new_shared_vars(vars_init);
+        let flow_rt = FlowRuntime::new(
+            id,
+            flows,
+            Arc::clone(&shared_vars),
+            Arc::clone(manager),
+            app.clone(),
+        );
         let runtime = match SessionRuntime::start(
             id.to_string(),
             &config,
             catalog,
+            shared_vars,
             Arc::clone(manager),
             app.clone(),
             Some(flow_rt.clone()),
@@ -514,34 +632,88 @@ impl SessionManager {
         Ok(summary)
     }
 
-    /// Send DATA via live runtime.
-    ///
-    /// Even-function sends reuse the newest unanswered inbound W-bit primary
-    /// (`send_data_reply`) so a manual S6F12 completes the peer's T3 wait.
-    ///
-    /// Does **not** hold the manager lock across wire I/O (pass-through loggers re-enter the lock).
-    pub fn send_data(
+    /// Open every closed session (Passive sessions first so loopback pairs connect smoothly).
+    pub fn open_all(
         manager: &SharedSessionManager,
-        id: &str,
-        stream: i32,
-        function: i32,
-        wbit: bool,
-        body: secs4rs::secs2::Secs2,
-    ) -> AppResult<Option<secs4rs::hsms::HsmsMessage>> {
-        Self::send_data_to(manager, id, stream, function, wbit, body, None)
+        app: Option<AppHandle>,
+    ) -> AppResult<Vec<SessionSummary>> {
+        let ids: Vec<(String, bool)> = {
+            let guard = manager
+                .lock()
+                .map_err(|e| AppError::Message(e.to_string()))?;
+            let mut items: Vec<(String, bool, String)> = guard
+                .sessions
+                .values()
+                .filter(|s| !s.open)
+                .map(|s| {
+                    (
+                        s.id.clone(),
+                        matches!(s.config.mode, ConnectionMode::Passive),
+                        s.config.name.clone(),
+                    )
+                })
+                .collect();
+            // Passive first, then deterministic by name
+            items.sort_by(|a, b| b.1.cmp(&a.1).then(a.2.cmp(&b.2)));
+            items.into_iter().map(|(id, p, _)| (id, p)).collect()
+        };
+        let mut errors = Vec::new();
+        let mut opened_passive = false;
+        for (id, is_passive) in ids {
+            if !is_passive && opened_passive {
+                thread::sleep(Duration::from_millis(80));
+                opened_passive = false;
+            }
+            match Self::open_session(manager, &id, app.clone()) {
+                Ok(_) => {
+                    if is_passive {
+                        opened_passive = true;
+                    }
+                }
+                Err(e) => errors.push(e.to_string()),
+            }
+        }
+        let guard = manager
+            .lock()
+            .map_err(|e| AppError::Message(e.to_string()))?;
+        if !errors.is_empty() {
+            return Err(AppError::Message(errors.join("; ")));
+        }
+        Ok(guard.list())
     }
 
-    /// [`send_data`] where a secondary answers the primary `to`, not just the newest one.
-    pub fn send_data_to(
+    /// Close every open session.
+    pub fn close_all(
+        manager: &SharedSessionManager,
+        app: Option<AppHandle>,
+    ) -> AppResult<Vec<SessionSummary>> {
+        let ids: Vec<String> = {
+            let guard = manager
+                .lock()
+                .map_err(|e| AppError::Message(e.to_string()))?;
+            guard
+                .sessions
+                .values()
+                .filter(|s| s.open)
+                .map(|s| s.id.clone())
+                .collect()
+        };
+        for id in ids {
+            let _ = Self::close_session(manager, &id, app.clone());
+        }
+        let guard = manager
+            .lock()
+            .map_err(|e| AppError::Message(e.to_string()))?;
+        Ok(guard.list())
+    }
+
+    /// Send a manual HSMS Linktest.req and wait for Linktest.rsp.
+    pub fn send_linktest(
         manager: &SharedSessionManager,
         id: &str,
-        stream: i32,
-        function: i32,
-        wbit: bool,
-        body: secs4rs::secs2::Secs2,
-        to: Option<&secs4rs::hsms::HsmsMessage>,
-    ) -> AppResult<Option<secs4rs::hsms::HsmsMessage>> {
-        let (comm, reply_to) = {
+        app: Option<AppHandle>,
+    ) -> AppResult<bool> {
+        let transport_rt = {
             let guard = manager
                 .lock()
                 .map_err(|e| AppError::Message(e.to_string()))?;
@@ -556,28 +728,235 @@ impl SessionManager {
                 .runtime
                 .as_ref()
                 .ok_or_else(|| AppError::Message("session is not open".into()))?;
-            if session.hsms_state != "Selected" {
-                // Best-effort: still try send; communicator will error if not selected.
+            rt.transport.clone()
+        };
+        let ok = match transport_rt {
+            runtime::LiveTransport::Hsms(c) => c
+                .send_linktest()
+                .map_err(|e| AppError::Message(format!("linktest failed: {e}")))?,
+            _ => {
+                return Err(AppError::Message(
+                    "Linktest is only supported for HSMS-SS".into(),
+                ));
             }
+        };
+        push_log(
+            manager,
+            &app,
+            id,
+            LogEntry::system(if ok {
+                "manual Linktest.req → Linktest.rsp OK"
+            } else {
+                "manual Linktest.req failed"
+            }),
+        );
+        Ok(ok)
+    }
+
+    /// Send a manual HSMS Separate.req to test peer reconnect behavior.
+    pub fn send_separate(
+        manager: &SharedSessionManager,
+        id: &str,
+        app: Option<AppHandle>,
+    ) -> AppResult<()> {
+        let transport_rt = {
+            let guard = manager
+                .lock()
+                .map_err(|e| AppError::Message(e.to_string()))?;
+            let session = guard
+                .sessions
+                .get(id)
+                .ok_or_else(|| AppError::Message(format!("session not found: {id}")))?;
+            if !session.open {
+                return Err(AppError::Message("session is not open".into()));
+            }
+            let rt = session
+                .runtime
+                .as_ref()
+                .ok_or_else(|| AppError::Message("session is not open".into()))?;
+            rt.transport.clone()
+        };
+        match transport_rt {
+            runtime::LiveTransport::Hsms(c) => c
+                .separate()
+                .map_err(|e| AppError::Message(format!("separate failed: {e}")))?,
+            _ => {
+                return Err(AppError::Message(
+                    "Separate is only supported for HSMS-SS".into(),
+                ));
+            }
+        }
+        push_log(manager, &app, id, LogEntry::system("sent manual Separate.req"));
+        Ok(())
+    }
+
+    /// Send a Stream 9 error message (S9F1/3/5/7/9/11) with MHEAD (last inbound header or zeros).
+    pub fn send_s9(
+        manager: &SharedSessionManager,
+        id: &str,
+        function: i32,
+        header_hex: Option<&str>,
+        app: Option<AppHandle>,
+    ) -> AppResult<()> {
+        if !matches!(function, 1 | 3 | 5 | 7 | 9 | 11) {
+            return Err(AppError::Message(format!(
+                "unsupported S9 function: S9F{function}"
+            )));
+        }
+        let header10 = if let Some(raw) = header_hex.map(str::trim).filter(|s| !s.is_empty()) {
+            let bytes: Result<Vec<u8>, _> = raw
+                .split_whitespace()
+                .map(|p| u8::from_str_radix(p.trim_start_matches("0x").trim_start_matches("0X"), 16))
+                .collect();
+            let bytes = bytes.map_err(|_| AppError::Message("invalid header hex".into()))?;
+            if bytes.len() != 10 {
+                return Err(AppError::Message(format!(
+                    "S9 MHEAD must be 10 bytes, got {}",
+                    bytes.len()
+                )));
+            }
+            bytes
+        } else {
+            let guard = manager
+                .lock()
+                .map_err(|e| AppError::Message(e.to_string()))?;
+            let session = guard
+                .sessions
+                .get(id)
+                .ok_or_else(|| AppError::Message(format!("session not found: {id}")))?;
+            let rt = session
+                .runtime
+                .as_ref()
+                .ok_or_else(|| AppError::Message("session is not open".into()))?;
+            rt.last_header10().to_vec()
+        };
+        let body = secs4rs::secs2::Secs2::binary(header10)
+            .map_err(|e| AppError::Message(format!("S9 body: {e}")))?;
+        Self::send_data(manager, id, 9, function, false, body)?;
+        push_log(
+            manager,
+            &app,
+            id,
+            LogEntry::system(format!("sent fault S9F{function}")),
+        );
+        Ok(())
+    }
+
+    /// Send DATA via live runtime.
+    ///
+    /// Even-function sends reuse the newest unanswered inbound W-bit primary
+    /// (`send_data_reply`) so a manual S6F12 completes the peer's T3 wait.
+    ///
+    /// Does **not** hold the manager lock across wire I/O (pass-through loggers re-enter the lock).
+    pub fn send_data(
+        manager: &SharedSessionManager,
+        id: &str,
+        stream: i32,
+        function: i32,
+        wbit: bool,
+        body: secs4rs::secs2::Secs2,
+    ) -> AppResult<Option<WireMessage>> {
+        Self::send_data_to(manager, id, stream, function, wbit, body, None)
+    }
+
+    /// [`send_data`] where a secondary answers the primary `to`, not just the newest one.
+    pub fn send_data_to(
+        manager: &SharedSessionManager,
+        id: &str,
+        stream: i32,
+        function: i32,
+        wbit: bool,
+        body: secs4rs::secs2::Secs2,
+        to: Option<&WireMessage>,
+    ) -> AppResult<Option<WireMessage>> {
+        let (transport, reply_to, is_secs1, suppress_tx, app_h) = {
+            let guard = manager
+                .lock()
+                .map_err(|e| AppError::Message(e.to_string()))?;
+            let session = guard
+                .sessions
+                .get(id)
+                .ok_or_else(|| AppError::Message(format!("session not found: {id}")))?;
+            if !session.open {
+                return Err(AppError::Message("session is not open".into()));
+            }
+            let rt = session
+                .runtime
+                .as_ref()
+                .ok_or_else(|| AppError::Message("session is not open".into()))?;
             let reply_to = if function % 2 == 0 {
                 rt.take_pending_reply(stream, function, to)
             } else {
                 None
             };
-            (Arc::clone(&rt.comm), reply_to)
+            let suppress_tx = session
+                .catalog
+                .should_suppress_log(&session.config.role, stream, function, true);
+            (
+                rt.transport.clone(),
+                reply_to,
+                rt.transport.is_secs1(),
+                suppress_tx,
+                rt.app.clone(),
+            )
         };
         if let Some(primary) = reply_to {
-            comm.send_data_reply(&primary, stream, function, wbit, body)
-                .map_err(|e| AppError::Message(format!("send_data_reply failed: {e}")))?;
+            let body_for_log = is_secs1.then(|| body.clone());
+            transport.send_data_reply(&primary, stream, function, wbit, body)?;
+            if let Some(b) = body_for_log {
+                if !suppress_tx {
+                    push_log(
+                        manager,
+                        &app_h,
+                        id,
+                        synthetic_secs1_tx_log(
+                            stream,
+                            function,
+                            wbit,
+                            primary.system_bytes_key() as u32,
+                            &b,
+                        ),
+                    );
+                }
+            }
             return Ok(None);
         }
-        comm.send_data(stream, function, wbit, body).map_err(|e| {
-            let text = format!("send_data failed: {e}");
-            match e {
-                secs4rs::hsms::Error::TimeoutT3 { .. } => AppError::ReplyTimeout(text),
-                _ => AppError::Message(text),
+        let body_for_log = is_secs1.then(|| body.clone());
+        let reply = transport.send_data(stream, function, wbit, body)?;
+        if let Some(b) = body_for_log {
+            let sys = reply
+                .as_ref()
+                .map(|r| r.system_bytes_key() as u32)
+                .unwrap_or(0);
+            if !suppress_tx {
+                push_log(
+                    manager,
+                    &app_h,
+                    id,
+                    synthetic_secs1_tx_log(stream, function, wbit, sys, &b),
+                );
             }
-        })
+            if let Some(ref r) = reply {
+                let suppress_rx = manager
+                    .lock()
+                    .ok()
+                    .and_then(|g| {
+                        g.session_ref(id).map(|s| {
+                            s.catalog.should_suppress_log(
+                                &s.config.role,
+                                r.get_stream(),
+                                r.get_function(),
+                                false,
+                            )
+                        })
+                    })
+                    .unwrap_or(false);
+                if !suppress_rx {
+                    push_log(manager, &app_h, id, r.to_log_entry(LogDirection::Rx));
+                }
+            }
+        }
+        Ok(reply)
     }
 
     /// Like [`send_data`], but a W-bit primary returns immediately and waits T3
@@ -590,7 +969,7 @@ impl SessionManager {
         wbit: bool,
         body: secs4rs::secs2::Secs2,
         app: Option<tauri::AppHandle>,
-    ) -> AppResult<Option<secs4rs::hsms::HsmsMessage>> {
+    ) -> AppResult<Option<WireMessage>> {
         let wait_async = wbit && function % 2 == 1 && app.is_some();
         if !wait_async {
             return Self::send_data(manager, id, stream, function, wbit, body);
@@ -757,6 +1136,7 @@ mod tests {
                         },
                         catalog: MessageCatalog::default(),
                         flows: vec![],
+                        vars: HashMap::new(),
                     },
                     SessionSnapshot {
                         id: "h1".into(),
@@ -768,6 +1148,7 @@ mod tests {
                         },
                         catalog: MessageCatalog::default(),
                         flows: vec![],
+                        vars: HashMap::new(),
                     },
                 ],
             })
@@ -1436,6 +1817,214 @@ mod tests {
             );
             thread::sleep(Duration::from_millis(20));
         }
+
+        SessionManager::close_session(&manager, &host_id, None).unwrap();
+        SessionManager::close_session(&manager, &equip_id, None).unwrap();
+    }
+
+    #[test]
+    fn no_logging_suppresses_matching_messages() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let manager = new_shared();
+        let (equip_id, host_id) = seed_pair(&manager, port);
+
+        {
+            let mut g = manager.lock().unwrap();
+            let mut cat = g.get_catalog(&host_id).unwrap();
+            for m in &mut cat.messages {
+                if m.stream == 1 && m.function == 1 {
+                    m.no_logging = true;
+                }
+            }
+            g.set_catalog(&host_id, cat).unwrap();
+        }
+
+        SessionManager::open_session(&manager, &equip_id, None).unwrap();
+        thread::sleep(Duration::from_millis(120));
+        SessionManager::open_session(&manager, &host_id, None).unwrap();
+        assert!(wait_until_selected(&manager, &host_id, Duration::from_secs(5)));
+
+        let reply = SessionManager::send_data(&manager, &host_id, 1, 1, true, Secs2::empty())
+            .unwrap()
+            .expect("S1F2 reply");
+        assert_eq!((reply.get_stream(), reply.get_function()), (1, 2));
+
+        let host_logs = manager.lock().unwrap().get_logs(&host_id).unwrap();
+        assert!(
+            !host_logs.iter().any(|e| e.stream == Some(1) && e.function == Some(1)),
+            "S1F1 with noLogging should not be logged"
+        );
+        assert!(
+            host_logs.iter().any(|e| e.stream == Some(1) && e.function == Some(2)),
+            "S1F2 without noLogging should still be logged"
+        );
+
+        SessionManager::close_session(&manager, &host_id, None).unwrap();
+        SessionManager::close_session(&manager, &equip_id, None).unwrap();
+    }
+
+    #[test]
+    fn manual_linktest_s9fx_ar_delay_and_var_interpolation() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let manager = new_shared();
+        let (equip_id, host_id) = seed_pair(&manager, port);
+
+        {
+            let mut g = manager.lock().unwrap();
+            g.set_vars(
+                &equip_id,
+                HashMap::from([("mdln".to_string(), "FAB-99".to_string())]),
+            )
+            .unwrap();
+            let mut cat = g.get_catalog(&equip_id).unwrap();
+            if let Some(s1f2) = cat
+                .messages
+                .iter_mut()
+                .find(|m| m.stream == 1 && m.function == 2 && m.is_equip_to_host())
+            {
+                if let Some(root) = s1f2.body_tree.first_mut() {
+                    if let Some(first) = root.children.first_mut() {
+                        first.value = "{{mdln}}".into();
+                    }
+                }
+            }
+            g.set_catalog(&equip_id, cat).unwrap();
+        }
+
+        SessionManager::open_session(&manager, &equip_id, None).unwrap();
+        thread::sleep(Duration::from_millis(120));
+        SessionManager::open_session(&manager, &host_id, None).unwrap();
+        assert!(wait_until_selected(&manager, &host_id, Duration::from_secs(5)));
+
+        // Manual Linktest
+        assert!(SessionManager::send_linktest(&manager, &host_id, None).unwrap());
+
+        // Hot-update AR delay and verify variable interpolation + delay
+        manager.lock().unwrap().set_ar_delay(&equip_id, 150).unwrap();
+        let t0 = std::time::Instant::now();
+        let reply = SessionManager::send_data(&manager, &host_id, 1, 1, true, Secs2::empty())
+            .unwrap()
+            .expect("S1F2");
+        assert!(t0.elapsed() >= Duration::from_millis(120));
+        assert_eq!(reply.secs2().get_ascii_at(&[0]).unwrap(), "FAB-99");
+
+        // Fault injection: S9F7 from equip -> host
+        SessionManager::send_s9(&manager, &equip_id, 7, None, None).unwrap();
+        assert!(wait_count(&manager, &host_id, 9, 7, 1), "host should receive S9F7");
+
+        SessionManager::close_session(&manager, &host_id, None).unwrap();
+        SessionManager::close_session(&manager, &equip_id, None).unwrap();
+    }
+
+    #[test]
+    fn duplicate_open_all_close_all_and_sml_to_catalog() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let manager = new_shared();
+        let (equip_id, host_id) = seed_pair(&manager, port);
+
+        // Add from SML + export SMD
+        {
+            let mut g = manager.lock().unwrap();
+            let (added, _) = g
+                .add_message_from_sml(
+                    &host_id,
+                    "S2F41 W <L <A \"START\"> <L>>.",
+                    Some("tx"),
+                    Some("StartCmd".into()),
+                )
+                .unwrap();
+            assert_eq!(added.stream, 2);
+            assert_eq!(added.function, 41);
+            assert_eq!(added.direction, "H->E");
+            assert_eq!(added.message_name, "StartCmd");
+            let xml = g.export_smd(&host_id).unwrap();
+            assert!(xml.contains("StartCmd"));
+
+            // Duplicate session (close-safe clone)
+            let dup = g.duplicate(&equip_id, " Copy").unwrap();
+            assert_eq!(dup.name, "Equip Copy");
+            // Remove the duplicate before open_all so it doesn't collide on the same passive port
+            g.remove(&dup.id).unwrap();
+        }
+
+        // Batch open_all opens Passive before Active
+        SessionManager::open_all(&manager, None).unwrap();
+        assert!(wait_until_selected(&manager, &equip_id, Duration::from_secs(5)));
+        assert!(wait_until_selected(&manager, &host_id, Duration::from_secs(5)));
+
+        // Batch close_all closes both
+        let list = SessionManager::close_all(&manager, None).unwrap();
+        assert!(list.iter().all(|s| !s.open));
+    }
+
+    #[test]
+    fn secs1_tcp_dual_session_s1f13_auto_reply() {
+        use crate::session::config::Protocol;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+
+        let manager = new_shared();
+        let equip_id = {
+            let mut g = manager.lock().unwrap();
+            g.create(Some(SessionConfig {
+                name: "S1-Equip".into(),
+                protocol: Protocol::Secs1Tcp,
+                role: Role::Equipment,
+                mode: ConnectionMode::Passive,
+                ip: "127.0.0.1".into(),
+                port,
+                session_id: 10,
+                secs1_master: false,
+                t1: 0.5,
+                t2: 5.0,
+                t3: 5.0,
+                t4: 10.0,
+                t5: 0.5,
+                ..SessionConfig::default()
+            }))
+            .id
+        };
+        let host_id = {
+            let mut g = manager.lock().unwrap();
+            g.create(Some(SessionConfig {
+                name: "S1-Host".into(),
+                protocol: Protocol::Secs1Tcp,
+                role: Role::Host,
+                mode: ConnectionMode::Active,
+                ip: "127.0.0.1".into(),
+                port,
+                session_id: 10,
+                secs1_master: true,
+                t1: 0.5,
+                t2: 5.0,
+                t3: 5.0,
+                t4: 10.0,
+                t5: 0.5,
+                ..SessionConfig::default()
+            }))
+            .id
+        };
+
+        SessionManager::open_session(&manager, &equip_id, None).unwrap();
+        thread::sleep(Duration::from_millis(150));
+        SessionManager::open_session(&manager, &host_id, None).unwrap();
+        assert!(wait_until_selected(&manager, &equip_id, Duration::from_secs(5)));
+        assert!(wait_until_selected(&manager, &host_id, Duration::from_secs(5)));
+
+        let reply = SessionManager::send_data(&manager, &host_id, 1, 13, true, Secs2::list_empty())
+            .unwrap()
+            .expect("S1F14 over SECS-I TCP");
+        assert_eq!((reply.get_stream(), reply.get_function()), (1, 14));
+        assert!(wait_count(&manager, &host_id, 1, 14, 1));
+        assert!(wait_count(&manager, &equip_id, 1, 13, 1));
 
         SessionManager::close_session(&manager, &host_id, None).unwrap();
         SessionManager::close_session(&manager, &equip_id, None).unwrap();

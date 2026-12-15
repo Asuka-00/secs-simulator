@@ -22,6 +22,7 @@ export const flows: FlowDef[] = [
       send("n", "s6f11-e", 80, 380),
       { id: "d", type: "delay", position: { x: 440, y: 260 }, data: { ms: 500 } },
       { id: "w", type: "wait", position: { x: 440, y: 120 }, data: { stream: 6, function: 11, timeoutMs: 5000 } },
+      { id: "v", type: "setVar", position: { x: 440, y: 380 }, data: { name: "waferCount", op: "inc", value: "1" } },
     ],
     edges: [
       { id: "e1", source: "t", target: "s" },
@@ -50,14 +51,16 @@ interface Options {
   /** Names long enough to show what truncates, wraps or overflows. */
   longNames?: boolean;
   mode?: "active" | "passive";
+  protocol?: "hsmsSs" | "secs1Tcp";
   lanIps?: string[];
+  logs?: Record<string, unknown>[];
 }
 
 export async function openApp(page: Page, options: Options = {}) {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.addInitScript(
-    ({ messages, flows, open, notice, locale, longNames, mode, lanIps }) => {
+    ({ messages, flows, open, notice, locale, longNames, mode, protocol, lanIps, logs }) => {
       const long = " of the etch chamber on production line three";
       if (longNames) {
         messages[0].messageName += long;
@@ -68,27 +71,58 @@ export async function openApp(page: Page, options: Options = {}) {
       const w = window as any;
       w.__calls = [];
       w.__flows = flows;
+      w.__vars = { controlState: "5", waferCount: "1" };
       const callbacks: ((payload: unknown) => void)[] = [];
       const listeners: number[] = [];
       w.__emit = (payload: unknown) =>
         listeners.forEach((id) => callbacks[id]({ event: "session-event", id: 1, payload }));
       const config = {
-        name: longNames ? `Equip${long}` : "Equip", role: "equipment", mode, ip: "127.0.0.1", port: 5001, sessionId: 10,
-        t3: 45, t5: 10, t6: 5, t7: 10, t8: 5, linktestEnabled: false, linktestSeconds: 30,
-        rebindIfPassive: true, mdln: "SECS-SIM", softrev: "0", clockType: "a16",
+        name: longNames ? `Equip${long}` : "Equip",
+        protocol,
+        role: "equipment",
+        mode,
+        ip: "127.0.0.1",
+        port: 5001,
+        sessionId: 10,
+        t1: 0.5,
+        t2: 10,
+        t3: 45,
+        t4: 45,
+        t5: 10,
+        t6: 5,
+        t7: 10,
+        t8: 5,
+        secs1Retry: 3,
+        secs1Master: false,
+        linktestEnabled: false,
+        linktestSeconds: 30,
+        rebindIfPassive: true,
+        arDelayMs: 0,
+        mdln: "SECS-SIM",
+        softrev: "1.5.0",
+        clockType: "a16",
       };
       const replies: Record<string, unknown> = {
         session_list: [{ id: "aaaaaaaa", name: longNames ? `Equip${long}` : "Equip", open, hsmsState: open ? "Selected" : "NotConnected" }],
         session_get_config: config,
-        session_get_logs: [{ id: "1", timestampMs: 0, direction: "system", summary: "open passive" }],
+        session_get_logs: logs,
         session_get_catalog: { source: "test", messages },
         session_running_flows: [],
         session_send_sml: { summary: "S1F1 W" },
+        session_save_logs: "/Users/test/Downloads/Equip-logs-1.txt",
+        session_save_smd: "/Users/test/Downloads/Equip-1.SMD",
+        session_send_linktest: true,
+        session_send_separate: null,
+        session_send_s9: null,
+        session_set_ar_delay: null,
+        session_duplicate: { id: "bbbbbbbb", name: "Equip Copy", open: false, hsmsState: "NotConnected" },
+        session_open_all: [{ id: "aaaaaaaa", name: "Equip", open: true, hsmsState: "Selected" }],
+        session_close_all: [{ id: "aaaaaaaa", name: "Equip", open: false, hsmsState: "NotConnected" }],
         app_local_ipv4: lanIps,
         app_load_notice: notice,
         scenario_save: "/Users/test/Downloads/secs-1.secs-scenario.json",
         scenario_import: 1,
-        "plugin:app|version": "0",
+        "plugin:app|version": "1.5.0",
       };
       w.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
       w.__TAURI_INTERNALS__ = {
@@ -106,6 +140,28 @@ export async function openApp(page: Page, options: Options = {}) {
           }
           if (cmd === "session_set_flows") w.__flows = JSON.parse(JSON.stringify(args.flows));
           if (cmd === "session_get_flows") return w.__flows;
+          if (cmd === "session_get_vars") return w.__vars;
+          if (cmd === "session_set_vars") {
+            w.__vars = JSON.parse(JSON.stringify(args.vars ?? {}));
+            return w.__vars;
+          }
+          if (cmd === "session_add_message_from_sml") {
+            const added = {
+              id: "from-log-1",
+              messageName: "S1F1_Log",
+              description: "",
+              pairName: "S1F1",
+              stream: 1,
+              function: 1,
+              direction: "H->E",
+              wait: true,
+              autoReply: false,
+              noLogging: false,
+              bodySml: "",
+              bodyTree: [],
+            };
+            return { message: added, catalog: { source: "test", messages: [...messages, added] } };
+          }
           return replies[cmd] ?? null;
         },
       };
@@ -118,7 +174,37 @@ export async function openApp(page: Page, options: Options = {}) {
       locale: options.locale ?? "zh-CN",
       longNames: options.longNames ?? false,
       mode: options.mode ?? "passive",
+      protocol: options.protocol ?? "hsmsSs",
       lanIps: options.lanIps ?? ["192.168.1.20", "10.0.0.5"],
+      logs: options.logs ?? [
+        { id: "1", timestampMs: 1000, direction: "system", summary: "open passive" },
+        {
+          id: "2",
+          timestampMs: 2000,
+          direction: "tx",
+          stream: 1,
+          function: 13,
+          wbit: true,
+          systemBytes: 7,
+          summary: "S1F13 W",
+          sml: "S1F13 W\n<L[0]>",
+          source: "S1F13 W\n<L>.",
+          hex: "00 00 00 0C 00 0A 81 0D 00 00 00 00 00 07 01 00",
+        },
+        {
+          id: "3",
+          timestampMs: 2015,
+          direction: "rx",
+          stream: 1,
+          function: 14,
+          wbit: false,
+          systemBytes: 7,
+          summary: "S1F14",
+          sml: "S1F14\n<L[2]>\n  <B[1] 00>\n  <L[0]>",
+          source: "S1F14\n<L\n  <B 0x00>\n  <L>\n>.",
+          hex: "00 00 00 11 00 0A 01 0E 00 00 00 00 00 07 01 02 21 01 00 01 00",
+        },
+      ],
     },
   );
   await page.goto("/");

@@ -1,9 +1,19 @@
 //! Message catalog commands (SMD import, CRUD, send prefab).
 
+use serde::Serialize;
+use tauri::{AppHandle, Manager};
+
 use crate::catalog::{new_blank_message, MessageCatalog, PrefabMessage};
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::session::{SessionManager, SharedSessionManager};
 use crate::sml_bridge::{reply_info, SendSmlResult};
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddedMessageResult {
+    pub message: PrefabMessage,
+    pub catalog: MessageCatalog,
+}
 
 fn lock_err(e: impl ToString) -> crate::error::AppError {
     crate::error::AppError::Message(e.to_string())
@@ -62,6 +72,56 @@ pub fn session_import_smd(
 }
 
 #[tauri::command]
+pub fn session_export_smd(
+    manager: tauri::State<'_, SharedSessionManager>,
+    id: String,
+) -> AppResult<String> {
+    let guard = manager.lock().map_err(lock_err)?;
+    guard.export_smd(&id)
+}
+
+#[tauri::command]
+pub fn session_save_smd(
+    app: AppHandle,
+    manager: tauri::State<'_, SharedSessionManager>,
+    id: String,
+) -> AppResult<String> {
+    let (xml, session_name) = {
+        let guard = manager.lock().map_err(lock_err)?;
+        let name = guard
+            .get_config(&id)
+            .map(|c| c.name)
+            .unwrap_or_else(|_| "catalog".into());
+        (guard.export_smd(&id)?, name)
+    };
+    let safe: String = session_name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let stem = if safe.trim_matches('_').is_empty() { "catalog" } else { safe.trim_matches('_') };
+    let filename = format!(
+        "{stem}-{}.SMD",
+        chrono::Local::now().format("%Y%m%d-%H%M%S")
+    );
+    let path = app.path().download_dir().map_err(lock_err)?.join(filename);
+    std::fs::write(&path, xml).map_err(|e| AppError::Message(format!("write SMD: {e}")))?;
+    Ok(path.display().to_string())
+}
+
+#[tauri::command]
+pub fn session_add_message_from_sml(
+    manager: tauri::State<'_, SharedSessionManager>,
+    id: String,
+    sml: String,
+    log_dir: Option<String>,
+    name: Option<String>,
+) -> AppResult<AddedMessageResult> {
+    let mut guard = manager.lock().map_err(lock_err)?;
+    let (message, catalog) = guard.add_message_from_sml(&id, &sml, log_dir.as_deref(), name)?;
+    Ok(AddedMessageResult { message, catalog })
+}
+
+#[tauri::command]
 pub fn session_new_blank_message() -> PrefabMessage {
     new_blank_message()
 }
@@ -75,7 +135,12 @@ pub fn session_send_message(
     id: String,
     message: PrefabMessage,
 ) -> AppResult<SendSmlResult> {
-    let body = message.body_secs2()?;
+    let vars = manager
+        .lock()
+        .map_err(lock_err)?
+        .get_vars(&id)
+        .unwrap_or_default();
+    let body = message.body_secs2_with_vars(&[], &vars)?;
     let stream = message.stream;
     let function = message.function;
     let wbit = message.wait;

@@ -45,6 +45,14 @@ for (const locale of ["zh-CN", "en-US"]) {
         await page.locator(".lib .node.message").first().click({ button: "right" });
         await check(page, "context menu");
         await page.locator(".app-header").click({ position: { x: 5, y: 5 } });
+        await page.locator(".log .row").nth(1).click();
+        await check(page, "log detail selected");
+        await page.locator(".conn .el-dropdown button").click();
+        await check(page, "fault tools menu");
+        await page.keyboard.press("Escape");
+        await page.locator(".session-item").first().click({ button: "right" });
+        await check(page, "session context menu");
+        await page.locator(".app-header").click({ position: { x: 5, y: 5 } });
         for (const [i, screen] of ["sml dialog", "property dialog", "body dialog"].entries()) {
           await page.locator(".sel-actions button").nth(i).click();
           const dialog = page.locator(".el-dialog:visible");
@@ -89,6 +97,15 @@ for (const locale of ["zh-CN", "en-US"]) {
         await check(page, "active open");
       });
 
+      test("secs1 tcp connection, closed, more and open", async ({ page }) => {
+        await openApp(page, { ...options, open: false, protocol: "secs1Tcp" });
+        await check(page, "secs1 closed");
+        await page.locator(".conn .actions button").first().click();
+        await check(page, "secs1 more settings");
+        await openApp(page, { ...options, open: true, protocol: "secs1Tcp" });
+        await check(page, "secs1 open");
+      });
+
       test("startup notice", async ({ page }) => {
         const path = "/Users/someone/Library/Application Support/com.example.secs-simulator/app-state.damaged-1.json";
         await openApp(page, { ...options, notice: { kind: "restored", path, error: "EOF while parsing" } });
@@ -101,7 +118,7 @@ for (const locale of ["zh-CN", "en-US"]) {
         await check(page, "flow, nothing selected");
         const canvas = (await page.locator(".canvas").boundingBox())!;
         expect.soft(canvas.height, "canvas stays usable").toBeGreaterThanOrEqual(240);
-        for (const id of ["t", "s", "b", "n", "w", "d"]) {
+        for (const id of ["t", "s", "b", "n", "w", "d", "v"]) {
           await app.node(id).dispatchEvent("click");
           await expect(app.insp).toBeVisible();
           await check(page, `node ${id}`);
@@ -113,9 +130,14 @@ for (const locale of ["zh-CN", "en-US"]) {
         const banner = (await page.locator(".fail").boundingBox())!;
         const zoom = (await page.locator(".vue-flow__controls").boundingBox())!;
         expect.soft(banner.y + banner.height, "banner clear of the zoom buttons").toBeLessThanOrEqual(zoom.y);
-        await page.locator(".bar .el-dropdown button").hover();
+        await page.locator(".flow-ws > .bar .el-dropdown button").hover();
         await page.waitForTimeout(400);
         await check(page, "preset menu");
+        await page.locator(".app-header").click({ position: { x: 5, y: 5 } });
+        await page.getByRole("button", { name: locale === "zh-CN" ? "变量" : "Vars", exact: true }).click();
+        await expect(page.locator(".el-dialog:visible")).toBeVisible();
+        await check(page, "session vars dialog");
+        await closeOverlay(page);
       });
     });
   }

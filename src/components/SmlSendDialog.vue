@@ -9,7 +9,12 @@ import { ElMessage } from "element-plus";
 import { invoke } from "@tauri-apps/api/core";
 import UiDialogTitle from "../ui/UiDialogTitle.vue";
 
-const props = defineProps<{ modelValue: boolean; sessionId: string; canSend: boolean }>();
+const props = defineProps<{
+  modelValue: boolean;
+  sessionId: string;
+  canSend: boolean;
+  prefill?: { text: string; seq: number } | null;
+}>();
 const emit = defineEmits<{ "update:modelValue": [open: boolean] }>();
 
 const { t } = useI18n();
@@ -21,6 +26,15 @@ const error = ref("");
 const sending = ref(false);
 
 let timer: ReturnType<typeof setTimeout> | null = null;
+
+watch(
+  () => props.prefill?.seq,
+  () => {
+    if (props.prefill?.text) {
+      sml.value = props.prefill.text;
+    }
+  },
+);
 
 watch(sml, (text) => {
   // nothing may be sent until this exact text has been checked

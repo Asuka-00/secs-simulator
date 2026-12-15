@@ -185,7 +185,74 @@ onMounted(async () => {
   }
 });
 
+const sessionMenu = ref({
+  visible: false,
+  x: 0,
+  y: 0,
+  session: null as { id: string; name: string; open: boolean } | null,
+});
+
+function hideSessionMenu() {
+  sessionMenu.value.visible = false;
+}
+
+function showSessionMenu(e: MouseEvent, s: { id: string; name: string; open: boolean }) {
+  e.preventDefault();
+  sessionMenu.value = { visible: true, x: e.clientX, y: e.clientY, session: s };
+}
+
+const hasClosedSessions = computed(() => store.sessions.some((s) => !s.open));
+const hasOpenSessions = computed(() => store.sessions.some((s) => s.open));
+
+async function onOpenAll() {
+  try {
+    await store.openAllSessions();
+    ElMessage.success(t("app.allOpened"));
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
+
+async function onCloseAll() {
+  try {
+    await store.closeAllSessions();
+    ElMessage.success(t("app.allClosed"));
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
+
+async function onDuplicateSession(id: string) {
+  try {
+    const dup = await store.duplicateSession(id, t("app.copySuffix"));
+    await store.persistState();
+    ElMessage.success(t("app.sessionDuplicated", { name: dup.name }));
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
+
+async function onSessionMenuAction(action: "toggle" | "duplicate" | "delete") {
+  const s = sessionMenu.value.session;
+  hideSessionMenu();
+  if (!s) return;
+  if (action === "duplicate") {
+    await onDuplicateSession(s.id);
+  } else if (action === "delete") {
+    await onRemove(s.id);
+  } else if (action === "toggle") {
+    try {
+      if (s.open) await store.closeSession(s.id);
+      else await store.openSession(s.id);
+    } catch (e) {
+      showError(e, s.id);
+    }
+  }
+}
+
+onMounted(() => document.addEventListener("click", hideSessionMenu));
 onUnmounted(() => {
+  document.removeEventListener("click", hideSessionMenu);
   unlistenError?.();
 });
 
@@ -409,12 +476,31 @@ async function showLoadNotice() {
                 +
               </el-button>
           </UiPanelHeader>
+          <div v-if="store.sessions.length > 0" class="sidebar-batch">
+            <el-button
+              size="small"
+              class="batch-btn"
+              :disabled="!hasClosedSessions || store.busy"
+              @click="onOpenAll"
+            >
+              {{ t("app.openAll") }}
+            </el-button>
+            <el-button
+              size="small"
+              class="batch-btn"
+              :disabled="!hasOpenSessions || store.busy"
+              @click="onCloseAll"
+            >
+              {{ t("app.closeAll") }}
+            </el-button>
+          </div>
           <div class="session-list">
             <div
               v-for="s in store.sessions"
               :key="s.id"
               class="session-item"
               :class="{ active: s.id === store.activeSessionId }"
+              @contextmenu="showSessionMenu($event, s)"
             >
               <button
                 type="button"
@@ -466,6 +552,29 @@ async function showLoadNotice() {
           <div v-else class="empty-main">{{ t("app.emptyMain") }}</div>
         </main>
       </div>
+
+      <teleport to="body">
+        <ul
+          v-if="sessionMenu.visible && sessionMenu.session"
+          class="ui-menu"
+          :style="{ left: sessionMenu.x + 'px', top: sessionMenu.y + 'px' }"
+          @click.stop
+        >
+          <li @click="onSessionMenuAction('toggle')">
+            {{ sessionMenu.session.open ? t("app.closeSession") : t("app.openSession") }}
+          </li>
+          <li @click="onSessionMenuAction('duplicate')">
+            {{ t("app.duplicateSession") }}
+          </li>
+          <li class="sep" />
+          <li
+            :class="{ disabled: sessionMenu.session.open }"
+            @click="!sessionMenu.session.open && onSessionMenuAction('delete')"
+          >
+            {{ t("app.deleteSession") }}
+          </li>
+        </ul>
+      </teleport>
     </div>
   </el-config-provider>
 </template>
@@ -533,6 +642,18 @@ async function showLoadNotice() {
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
+}
+
+.sidebar-batch {
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.batch-btn {
+  flex: 1;
 }
 
 .session-list {

@@ -4,9 +4,11 @@
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-Desktop **SECS/HSMS-SS** dual-role simulator (Host / Equipment).
+Desktop **SECS/HSMS-SS & SECS-I (TCP/IP)** dual-role simulator (Host / Equipment).
 
-桌面端 **SECS/HSMS-SS 双角色模拟器**（Host / Equipment），基于 **Tauri 2 + Vue 3 + TypeScript**，协议栈通过 **独立打包** 引用 [`secs4rs`](src-tauri/vendor/secs4rs)（类似 C# 引用 NuGet/DLL，而非源码工程强绑定）。
+桌面端 **SECS（HSMS-SS / SECS-I on TCP/IP）双角色模拟器**（Host / Equipment），基于 **Tauri 2 + Vue 3 + TypeScript**，协议栈通过 **独立打包** 引用 [`secs4rs`](src-tauri/vendor/secs4rs)（类似 C# 引用 NuGet/DLL，而非源码工程强绑定）。
+
+图文操作说明见 [使用手册](docs/使用手册.md)。
 
 ## 协议栈依赖（secs4rs）
 
@@ -27,11 +29,23 @@ cd src-tauri && cargo check
 
 行为完全由 **消息目录（Message Catalog）** 驱动（无独立 Rules/GEM 面板）：
 
-1. 新建会话默认导入仓库内 [`default.SMD`](default.SMD)；也可 **Import SMD** 替换为其它 GWGEM 风格字典
+1. 新建会话默认导入仓库内 [`default.SMD`](default.SMD)；也可 **导入 SMD** 替换为其它 GWGEM 风格字典，或 **导出 SMD** 回写标准 `.SMD` 文件
 2. 左侧 **按 Pair/SxFy 分组树**（蓝/黄箭头表示 H→E / H←E，绿点 = AutoReply）
-3. **右键菜单**：Edit Property / Edit Body / Send / Copy / Delete / Toggle AR / New
+3. **右键菜单**：Edit Property / Edit Body / Send / Copy / Delete / Toggle AR / New（勾选「不记录日志」后该消息收发不写入日志）
 4. **双击** 消息节点 → 属性弹窗；双击 body 行 → Body 弹窗
-5. 收到带 AR 的入站 primary 时，按 `PairName` 自动回配对 secondary
+5. 收到带 AR 的入站 primary 时，按 `PairName` 自动回配对 secondary（支持设置回复延迟 ms 与 `{{变量名}}` 模板插值）
+
+## 日志与排错
+
+- **事务配对与耗时**：按 `SystemBytes` 自动配对 Primary/Secondary 及控制帧，选中行时高亮对端行并展示往返耗时（RTT ms），支持「跳转配对」。
+- **日志导出与过滤**：支持隐藏 Linktest 控制帧，支持导出为文本（`.txt`）或 JSON（`.json`）到下载目录。
+- **一键复用**：日志详情可直接「编辑重发」（带入 SML 发送弹窗）或「存到消息库」（解析为结构化正文树）。
+
+## 连接与异常测试
+
+- 支持 **HSMS-SS**（T3/T5/T6/T7/T8、Linktest、时钟 A16/A12）与 **SECS-I on TCP/IP**（T1/T2/T3/T4、重试次数、Master/Slave）。
+- 连接打开后可通过顶栏「测试」菜单进行异常与边界测试：手动发送 **Linktest** / **Separate**、发送 **S9F1/3/5/7/9/11** 错误报文、实时调整 **自动回复延迟（ms）**。
+- 侧边栏支持 **全开 / 全关** 及会话右键 **复制会话**，方便多机台联调。
 
 ## SML 发送
 
@@ -49,7 +63,10 @@ cd src-tauri && cargo check
 | 发送 | 发一条消息库里的消息（从左侧目录拖入）；带 W 的会等回复（超时按会话 T3） |
 | 延时 | 等待指定毫秒 |
 | 等待入站 | 等指定的 SxFy，超时时间可设 |
-| 分支 | 按回复或收到消息的字段分多路，按顺序匹配，都不满足走 `else` |
+| 分支 | 按回复、收到消息的字段或会话变量分多路，按顺序匹配，都不满足走 `else` |
+| 变量 | 读写或递增/递减会话级 KV 变量（支持从上游消息字段复制） |
+
+流程工具栏支持 **复制流程** 以及打开 **会话变量** 弹窗实时查看和编辑变量；发送节点字段赋值支持固定值、当前时间、会话变量、取自上游消息，并支持在固定文本中使用 `{{变量名}}`。
 
 ### 触发
 

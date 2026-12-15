@@ -4,15 +4,17 @@ use std::collections::HashMap;
 
 use crate::error::{AppError, AppResult};
 
-use super::eval::{eval_branch, resolve_copies, NodeResult};
+use super::eval::{apply_set_var, eval_branch, resolve_copies, NodeResult};
 use super::model::{
-    BranchData, DelayData, Flow, SendData, WaitData, MAX_WALK_STEPS,
+    BranchData, DelayData, Flow, SendData, SetVarData, WaitData, MAX_WALK_STEPS,
 };
 
 pub fn walk(
     flow: &Flow,
     start: Option<NodeResult>,
-    mut send: impl FnMut(&SendData) -> AppResult<Option<NodeResult>>,
+    vars: &mut HashMap<String, String>,
+    mut on_vars_change: impl FnMut(&HashMap<String, String>),
+    mut send: impl FnMut(&SendData, &HashMap<String, String>) -> AppResult<Option<NodeResult>>,
     mut wait: impl FnMut(&WaitData) -> AppResult<NodeResult>,
     mut delay: impl FnMut(u64),
     stopped: impl Fn() -> bool,
@@ -59,8 +61,8 @@ pub fn walk(
             "send" | "wait" => {
                 let outcome = if node.node_type == "send" {
                     let mut data = node.parse::<SendData>()?;
-                    resolve_copies(&mut data.sets, &ctx)?;
-                    send(&data)
+                    resolve_copies(&mut data.sets, &ctx, vars)?;
+                    send(&data, vars)
                 } else {
                     wait(&node.parse::<WaitData>()?).map(Some)
                 };
@@ -96,10 +98,18 @@ pub fn walk(
             }
             "branch" => {
                 let data: BranchData = node.parse()?;
-                let (handle, why) = eval_branch(&data, last_id.as_deref(), &ctx);
+                let (handle, why) = eval_branch(&data, last_id.as_deref(), &ctx, vars);
                 log(format!("branch: {why}"));
                 progress(&id, if handle == "else" { "else" } else { "then" });
                 current = flow.outgoing(&id, Some(&handle)).map(|e| e.target.clone());
+            }
+            "setVar" => {
+                let data: SetVarData = node.parse()?;
+                let next_val = apply_set_var(&data, last_id.as_deref(), &ctx, vars)?;
+                log(format!("var {} = {next_val}", data.name.trim()));
+                on_vars_change(vars);
+                progress(&id, "ok");
+                current = flow.outgoing(&id, None).map(|e| e.target.clone());
             }
             other => {
                 return Err(AppError::Message(format!("unknown node type {other}")));
@@ -195,10 +205,13 @@ mod tests {
         };
         let mut sent = Vec::new();
         let mut run = |flow: &Flow| {
+            let mut vars = HashMap::new();
             walk(
                 flow,
                 Some(commack(7)),
-                |data| {
+                &mut vars,
+                |_| {},
+                |data, _| {
                     sent.push(data.sets.iter().map(|s| s.value.clone()).collect::<Vec<_>>());
                     Ok(None)
                 },
@@ -218,10 +231,13 @@ mod tests {
     fn walk_branch_then_sends_s1f17() {
         let flow = online_flow();
         let mut sent = Vec::new();
+        let mut vars = HashMap::new();
         walk(
             &flow,
             None,
-            |s| {
+            &mut vars,
+            |_| {},
+            |s, _| {
                 sent.push(s.function.unwrap());
                 Ok(Some(commack(0)))
             },
@@ -239,10 +255,13 @@ mod tests {
     fn walk_branch_else_skips_s1f17() {
         let flow = online_flow();
         let mut sent = Vec::new();
+        let mut vars = HashMap::new();
         walk(
             &flow,
             None,
-            |s| {
+            &mut vars,
+            |_| {},
+            |s, _| {
                 sent.push(s.function.unwrap());
                 Ok(Some(commack(1)))
             },
@@ -271,10 +290,13 @@ mod tests {
                 edge("e2", "d1", "d1", None),
             ],
         };
+        let mut vars = HashMap::new();
         let err = walk(
             &flow,
             None,
-            |_| Ok(None),
+            &mut vars,
+            |_| {},
+            |_, _| Ok(None),
             |_| unreachable!(),
             |_| {},
             || false,
@@ -282,15 +304,62 @@ mod tests {
             |_| {},
         )
         .unwrap_err();
-        assert!(err.to_string().contains("128"), "{err}");
+        assert!(err.to_string().contains(&MAX_WALK_STEPS.to_string()), "{err}");
+    }
+
+    #[test]
+    fn walk_set_var_loop_counter() {
+        // init i = 0 -> inc i -> send (using var i) -> branch (i < 3) back to inc
+        let flow = Flow {
+            id: "cnt".into(),
+            name: "cnt".into(),
+            enabled: true,
+            nodes: vec![
+                node("t1", "trigger", serde_json::json!({"kind":"manual"})),
+                node("init", "setVar", serde_json::json!({"name":"i","op":"set","value":"0"})),
+                node("inc", "setVar", serde_json::json!({"name":"i","op":"inc","value":"1"})),
+                node("s", "send", serde_json::json!({"stream":6,"function":11,"sets":[{"path":"0","varName":"i"}]})),
+                node("br", "branch", serde_json::json!({"cases":[{"id":"loop","combinator":"and","clauses":[{"field":"var","path":"i","op":"lt","value":"3"}]}]})),
+            ],
+            edges: vec![
+                edge("e1", "t1", "init", None),
+                edge("e2", "init", "inc", None),
+                edge("e3", "inc", "s", None),
+                edge("e4", "s", "br", None),
+                edge("e5", "br", "inc", Some("loop")),
+            ],
+        };
+        let mut vars = HashMap::new();
+        let mut values = Vec::new();
+        walk(
+            &flow,
+            None,
+            &mut vars,
+            |_| {},
+            |s, _| {
+                values.push(s.sets[0].value.clone());
+                Ok(None)
+            },
+            |_| unreachable!(),
+            |_| {},
+            || false,
+            |_, _| {},
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(values, vec!["1", "2", "3"]);
+        assert_eq!(vars.get("i").map(String::as_str), Some("3"));
     }
 
     fn run(flow: &Flow, reply: impl Fn(i32) -> AppResult<Option<NodeResult>>) -> (AppResult<()>, Vec<i32>, Vec<String>) {
         let (mut sent, mut logs) = (Vec::new(), Vec::new());
+        let mut vars = HashMap::new();
         let result = walk(
             flow,
             None,
-            |s| {
+            &mut vars,
+            |_| {},
+            |s, _| {
                 sent.push(s.function.unwrap());
                 reply(s.function.unwrap())
             },

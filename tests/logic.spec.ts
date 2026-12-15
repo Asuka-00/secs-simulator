@@ -1,6 +1,7 @@
 /** Pure helpers; no browser needed. */
 import { expect, test } from "@playwright/test";
-import { branchCases, clauseField, inboundPatch, leafFields, resultMessage } from "../src/utils/flowBranch";
+import { branchCases, clauseField, cloneFlow, describeClause, inboundPatch, leafFields, resultMessage } from "../src/utils/flowBranch";
+import { formatSystemBytes, isLinktestEntry, pairTransactions } from "../src/utils/logPairing";
 import enUS from "../src/i18n/locales/en-US";
 import zhCN from "../src/i18n/locales/zh-CN";
 import { directionText, sortTransactions } from "../src/utils/messageTree";
@@ -49,4 +50,47 @@ test("both languages have the same texts and placeholders", () => {
       .sort();
   expect(shape(enUS)).toEqual(shape(zhCN));
   expect(flatten(enUS).filter(([key, text]) => /[一-龥]/.test(text) && !key.endsWith(".zh"))).toEqual([]);
+});
+
+test("log pairing matches primary/secondary and control req/rsp with RTT", () => {
+  const entries = [
+    { id: "lt1", timestampMs: 100, direction: "tx" as const, systemBytes: 1, summary: "Linktest.req" },
+    { id: "lt2", timestampMs: 112, direction: "rx" as const, systemBytes: 1, summary: "Linktest.rsp" },
+    { id: "p1", timestampMs: 200, direction: "tx" as const, stream: 1, function: 13, wbit: true, systemBytes: 2, summary: "S1F13 W" },
+    { id: "r1", timestampMs: 225, direction: "rx" as const, stream: 1, function: 14, wbit: false, systemBytes: 2, summary: "S1F14" },
+  ];
+  expect(isLinktestEntry(entries[0])).toBe(true);
+  expect(isLinktestEntry(entries[2])).toBe(false);
+  expect(formatSystemBytes(255)).toBe("0x000000FF");
+  const pairs = pairTransactions(entries);
+  expect(pairs.get("lt1")).toEqual({ pairId: "lt2", role: "request", rttMs: 12 });
+  expect(pairs.get("p1")).toEqual({ pairId: "r1", role: "request", rttMs: 25 });
+  expect(pairs.get("r1")).toEqual({ pairId: "p1", role: "reply", rttMs: 25 });
+});
+
+test("cloneFlow creates fresh IDs and remaps edges and node references", () => {
+  const src = {
+    id: "f1",
+    name: "Orig",
+    enabled: true,
+    nodes: [
+      { id: "t", type: "trigger" as const, position: { x: 0, y: 0 }, data: { kind: "manual" } },
+      { id: "s", type: "send" as const, position: { x: 0, y: 100 }, data: { stream: 1, function: 13, sets: [{ path: "0", nodeId: "t", fromPath: "." }] } },
+      { id: "b", type: "branch" as const, position: { x: 0, y: 200 }, data: { cases: [{ id: "then", combinator: "and", clauses: [{ nodeId: "s", field: "bodyPath", path: "0", op: "eq", value: "0" }] }] } },
+    ],
+    edges: [
+      { id: "e1", source: "t", target: "s" },
+      { id: "e2", source: "s", target: "b" },
+    ],
+  };
+  const copy = cloneFlow(src, "Orig Copy");
+  expect(copy.id).not.toBe(src.id);
+  expect(copy.enabled).toBe(false);
+  expect(copy.name).toBe("Orig Copy");
+  const [nt, ns, nb] = copy.nodes;
+  expect(nt.id).not.toBe("t");
+  expect(copy.edges[0]).toMatchObject({ source: nt.id, target: ns.id });
+  expect((ns.data.sets as any[])[0].nodeId).toBe(nt.id);
+  expect((nb.data.cases as any[])[0].clauses[0].nodeId).toBe(ns.id);
+  expect(describeClause({ field: "var", path: "waferCount", op: "lt", value: "25" }, [], messages, "?")).toBe("$waferCount < 25");
 });

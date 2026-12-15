@@ -19,12 +19,21 @@ import { directionText } from "../../utils/messageTree";
 import DirectionMark from "../DirectionMark.vue";
 import { blankFlow, buildPreset, type PresetKind } from "./presets";
 import FlowInspector from "./FlowInspector.vue";
-import { branchCases, branchSources, inboundPatch, labelFirstValues, newClause } from "../../utils/flowBranch";
+import SessionVarsDialog from "../SessionVarsDialog.vue";
+import {
+  branchCases,
+  branchSources,
+  cloneFlow,
+  inboundPatch,
+  labelFirstValues,
+  newClause,
+} from "../../utils/flowBranch";
 import TriggerNode from "./nodes/TriggerNode.vue";
 import SendNode from "./nodes/SendNode.vue";
 import DelayNode from "./nodes/DelayNode.vue";
 import WaitNode from "./nodes/WaitNode.vue";
 import BranchNode from "./nodes/BranchNode.vue";
+import SetVarNode from "./nodes/SetVarNode.vue";
 
 const props = defineProps<{
   sessionId: string;
@@ -33,10 +42,17 @@ const props = defineProps<{
   logs: LogEntry[];
 }>();
 
-const emit = defineEmits<{ persist: []; clearLogs: [] }>();
+const emit = defineEmits<{
+  persist: [];
+  clearLogs: [];
+  exportLogs: [format: "text" | "json"];
+  resendSml: [sml: string];
+  saveToLibrary: [entry: LogEntry];
+}>();
 provide("flowCatalog", computed(() => props.catalog));
 const { t } = useI18n();
 const store = useSessionStore();
+const varsOpen = ref(false);
 
 const nodeTypes = {
   trigger: markRaw(TriggerNode),
@@ -44,6 +60,7 @@ const nodeTypes = {
   delay: markRaw(DelayNode),
   wait: markRaw(WaitNode),
   branch: markRaw(BranchNode),
+  setVar: markRaw(SetVarNode),
 } as any;
 
 const flows = ref<FlowDef[]>([]);
@@ -114,7 +131,9 @@ function mapErr(e: unknown): string {
 }
 
 const ancestors = computed(() =>
-  selected.value?.type === "branch" || selected.value?.type === "send"
+  selected.value?.type === "branch" ||
+  selected.value?.type === "send" ||
+  selected.value?.type === "setVar"
     ? branchSources(selected.value.id, nodes.value, edges.value, props.catalog)
     : [],
 );
@@ -125,6 +144,7 @@ const paletteTypes = computed(() => [
   { type: "wait" as const, label: t("flow.nodeWait") },
   { type: "delay" as const, label: t("flow.nodeDelay") },
   { type: "branch" as const, label: t("flow.nodeBranch") },
+  { type: "setVar" as const, label: t("flow.nodeSetVar") },
 ]);
 
 const paletteMsgs = computed(() => {
@@ -383,6 +403,16 @@ async function addBlank() {
   await flushSave();
 }
 
+async function duplicateFlow() {
+  const current = toPersist().find((f) => f.id === activeId.value);
+  if (!current) return;
+  const copy = cloneFlow(current, `${current.name || t("flow.untitled")}${t("flow.copySuffix")}`);
+  flows.value = [...flows.value, copy];
+  activeId.value = copy.id;
+  applyFlow(copy);
+  await flushSave();
+}
+
 async function addPreset(kind: PresetKind) {
   const f = buildPreset(kind, props.catalog);
   f.name = t(`flow.preset.${kind}`);
@@ -554,6 +584,7 @@ function nodeData(type: FlowNodeType): Record<string, unknown> {
   if (type === "trigger") return { kind: "manual" };
   if (type === "delay") return { ms: 1000 };
   if (type === "wait") return { stream: 1, function: 1, timeoutMs: 45000 };
+  if (type === "setVar") return { name: "count", op: "set", value: "0" };
   if (type === "branch") {
     return { cases: [{ id: "then", combinator: "and", clauses: [newClause()] }] };
   }
@@ -689,6 +720,9 @@ function onEdgeClick() {
       </el-button>
       <el-button size="small" :disabled="!isRunning" @click="stop">{{ t("flow.stop") }}</el-button>
       <el-button size="small" @click="addBlank">{{ t("flow.new") }}</el-button>
+      <el-button size="small" :disabled="!active" @click="duplicateFlow">
+        {{ t("flow.duplicate") }}
+      </el-button>
       <el-dropdown size="small" @command="addPreset">
         <el-button size="small">{{ t("flow.presetBtn") }}</el-button>
         <template #dropdown>
@@ -699,6 +733,7 @@ function onEdgeClick() {
           </el-dropdown-menu>
         </template>
       </el-dropdown>
+      <el-button size="small" @click="varsOpen = true">{{ t("flow.varsBtn") }}</el-button>
       <el-button size="small" text type="danger" :disabled="!active" @click="removeFlow">
         {{ t("flow.delete") }}
       </el-button>
@@ -786,9 +821,21 @@ function onEdgeClick() {
       </aside>
 
       <section v-if="store.flowLogOpen" class="flow-log">
-        <MessageLog :entries="logs" @clear="emit('clearLogs')" />
+        <MessageLog
+          :entries="logs"
+          @clear="emit('clearLogs')"
+          @export="emit('exportLogs', $event)"
+          @resend-sml="emit('resendSml', $event)"
+          @save-to-library="emit('saveToLibrary', $event)"
+        />
       </section>
     </div>
+
+    <SessionVarsDialog
+      v-model="varsOpen"
+      :session-id="sessionId"
+      @persist="emit('persist')"
+    />
   </div>
 </template>
 

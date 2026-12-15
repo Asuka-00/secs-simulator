@@ -115,6 +115,48 @@ fn narrow<S: Copy + std::fmt::Display, T: TryFrom<S>>(values: Vec<S>) -> AppResu
         .collect()
 }
 
+/// Replace `{{var}}` placeholders in a single string using session variables.
+pub fn interpolate_text(raw: &str, vars: &std::collections::HashMap<String, String>) -> String {
+    if vars.is_empty() || !raw.contains("{{") {
+        return raw.to_string();
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(start) = rest.find("{{") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        if let Some(end) = after.find("}}") {
+            let key = after[..end].trim();
+            if let Some(val) = vars.get(key) {
+                out.push_str(val);
+            } else {
+                out.push_str(&rest[start..start + 2 + end + 2]);
+            }
+            rest = &after[end + 2..];
+        } else {
+            out.push_str(&rest[start..]);
+            rest = "";
+            break;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Replace `{{var}}` placeholders in all leaf values of a body tree.
+pub fn interpolate_tree(items: &mut [BodyItem], vars: &std::collections::HashMap<String, String>) {
+    if vars.is_empty() {
+        return;
+    }
+    for item in items.iter_mut() {
+        if item.item_type.eq_ignore_ascii_case("L") {
+            interpolate_tree(&mut item.children, vars);
+        } else if item.value.contains("{{") {
+            item.value = interpolate_text(&item.value, vars);
+        }
+    }
+}
+
 /// Replace one leaf value; `path` is child indices below the root ("." is the root itself).
 pub fn set_leaf(items: &mut [BodyItem], path: &str, value: &str) -> AppResult<()> {
     let missing = || AppError::Message(format!("message has no field at {path}"));

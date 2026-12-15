@@ -1,9 +1,10 @@
 /** Vue Flow graph persisted on a session. */
 
-export type FlowNodeType = "trigger" | "send" | "delay" | "wait" | "branch";
+export type FlowNodeType = "trigger" | "send" | "delay" | "wait" | "branch" | "setVar";
 export type TriggerKind = "manual" | "onSelected" | "onInbound" | "interval";
-export type BranchField = "sxFy" | "ack" | "bodyPath" | "sml";
+export type BranchField = "sxFy" | "ack" | "bodyPath" | "sml" | "var";
 export type BranchOp = "eq" | "ne" | "gt" | "lt" | "contains";
+export type SetVarOp = "set" | "inc" | "dec" | "copy";
 
 export interface FlowPos {
   x: number;
@@ -40,16 +41,26 @@ export interface TriggerData {
   clauses?: BranchClause[];
 }
 
-/** A field of the outgoing body: fixed `value`, the time, or copied from what `nodeId` received. */
+/** A field of the outgoing body: fixed `value`, the time, a variable, or copied from what `nodeId` received. */
 export interface FieldSet {
   path: string;
   value: string;
   /** Send the local time instead of `value`. */
   now?: boolean;
+  /** Read from a session variable. */
+  varName?: string;
   nodeId?: string;
   fromPath?: string;
   /** Picked field name, shown on the node and in errors. */
   label?: string;
+}
+
+export interface SetVarData {
+  name: string;
+  op: SetVarOp;
+  value: string;
+  nodeId?: string;
+  fromPath?: string;
 }
 
 export interface SendData {
@@ -83,7 +94,8 @@ export type FlowNodeData =
   | SendData
   | DelayData
   | WaitData
-  | BranchData;
+  | BranchData
+  | SetVarData;
 
 export interface FlowCanvasNode {
   id: string;

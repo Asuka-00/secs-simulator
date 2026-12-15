@@ -1,5 +1,6 @@
 //! App data dir persistence & scenario import/export.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -58,6 +59,8 @@ pub struct SessionSnapshot {
     pub catalog: MessageCatalog,
     #[serde(default)]
     pub flows: Vec<Flow>,
+    #[serde(default)]
+    pub vars: HashMap<String, String>,
 }
 
 /// Full app state file in app_data_dir.
@@ -282,6 +285,7 @@ mod tests {
                 },
                 catalog: MessageCatalog::default(),
                 flows: vec![],
+                vars: HashMap::new(),
             }],
         };
         save_state_to(&path, &state).unwrap();
@@ -299,6 +303,7 @@ mod tests {
             config: SessionConfig::default(),
             catalog: MessageCatalog::default(),
             flows: vec![],
+            vars: HashMap::new(),
         });
         state
     }
@@ -355,6 +360,7 @@ mod tests {
                 },
                 catalog: MessageCatalog::default(),
                 flows: vec![],
+                vars: HashMap::new(),
             }],
         };
         let json = scenario_to_json(&sc).unwrap();

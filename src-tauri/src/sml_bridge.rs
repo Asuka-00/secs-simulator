@@ -1,12 +1,10 @@
 //! SML parse / format helpers around `secs4rs::sml`.
 
-use secs4rs::hsms::HsmsMessage;
 use secs4rs::secs2::Secs2;
 use secs4rs::sml::SmlMessage;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
-use crate::session::log::LogEntry;
 
 /// Parsed SML header + body snapshot for UI.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -199,8 +197,8 @@ pub fn parsed_preview(text: &str) -> AppResult<ParsedSml> {
     })
 }
 
-pub fn reply_info(msg: &HsmsMessage) -> ReplyInfo {
-    let entry = LogEntry::from_hsms(msg, crate::session::log::LogDirection::Rx);
+pub fn reply_info(msg: &crate::session::runtime::WireMessage) -> ReplyInfo {
+    let entry = msg.to_log_entry(crate::session::log::LogDirection::Rx);
     ReplyInfo {
         stream: msg.get_stream(),
         function: msg.get_function(),

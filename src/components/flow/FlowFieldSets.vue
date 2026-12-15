@@ -48,15 +48,36 @@ function pickTarget(i: number, path: string) {
 }
 
 const NOW = "@now";
+const VAR = "@var";
 
-/** "" is a fixed value, NOW the time; a node id copies, preferring the field of the same name. */
+/** "" is a fixed value, NOW the time, VAR a session variable; a node id copies. */
+function sourceValue(s: FieldSet): string {
+  if (s.now) return NOW;
+  if (s.varName !== undefined) return VAR;
+  return s.nodeId ?? "";
+}
+
 function pickSource(i: number, nodeId: string) {
   if (!nodeId || nodeId === NOW) {
-    return patchSet(i, { now: nodeId === NOW || undefined, nodeId: undefined, fromPath: undefined });
+    return patchSet(i, {
+      now: nodeId === NOW || undefined,
+      varName: undefined,
+      nodeId: undefined,
+      fromPath: undefined,
+    });
+  }
+  if (nodeId === VAR) {
+    return patchSet(i, {
+      now: undefined,
+      varName: sets.value[i].varName ?? "",
+      nodeId: undefined,
+      fromPath: undefined,
+      value: "",
+    });
   }
   const fields = leafFields(received(nodeId));
   const match = fields.find((o) => o.name === sets.value[i].label) ?? fields[0];
-  patchSet(i, { now: undefined, nodeId, fromPath: match?.value, value: "" });
+  patchSet(i, { now: undefined, varName: undefined, nodeId, fromPath: match?.value, value: "" });
 }
 
 function add() {
@@ -92,7 +113,7 @@ function add() {
       </el-button>
     </div>
     <el-select
-      :model-value="s.now ? NOW : (s.nodeId ?? '')"
+      :model-value="sourceValue(s)"
       size="small"
       :empty-values="[null, undefined]"
       :aria-label="t('flow.valueFrom')"
@@ -100,6 +121,7 @@ function add() {
     >
       <el-option :label="t('flow.setFixed')" value="" />
       <el-option :label="t('flow.setNow')" :value="NOW" />
+      <el-option :label="t('flow.setVar')" :value="VAR" />
       <el-option
         v-for="n in sources"
         :key="n.id"
@@ -125,6 +147,14 @@ function add() {
       @change="(v: string) => patchSet(i, { fromPath: v })"
     />
     <div v-else-if="s.now" class="ui-muted">{{ t("flow.nowHint") }}</div>
+    <el-input
+      v-else-if="s.varName !== undefined"
+      :model-value="s.varName"
+      size="small"
+      :aria-label="t('flow.varName')"
+      :placeholder="t('flow.varNamePh')"
+      @input="(v: string) => patchSet(i, { varName: v })"
+    />
     <el-input
       v-else
       :model-value="s.value"

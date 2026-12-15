@@ -2,7 +2,7 @@
  * Branch helpers: routes, and the message definition a branch can pick fields from.
  * 分支辅助：路由列表，以及可点选字段的消息定义。
  */
-import type { BranchCase, BranchClause } from "../types/flow";
+import type { BranchCase, BranchClause, FieldSet, FlowDef } from "../types/flow";
 import type { BodyItem, PrefabMessage } from "../types/session";
 import { ensureBodyTree } from "./secsBody";
 
@@ -194,11 +194,70 @@ export function describeClause(
   catalog: PrefabMessage[],
   fallback: string,
 ): string {
+  if (c.field === "var") {
+    const name = c.path?.trim() || fallback;
+    return `$${name} ${OPS[c.op]} ${c.value}`;
+  }
   const field =
     c.field === "sxFy" || c.field === "sml"
       ? c.field
       : (clauseField(c, sources, catalog)?.name ?? ((c.field === "bodyPath" && c.path) || fallback));
   return `${field} ${OPS[c.op]} ${c.value}`;
+}
+
+/** Deep-clone a flow with fresh node/edge IDs and remapped internal references. */
+export function cloneFlow(source: FlowDef, copyName: string): FlowDef {
+  const newId = () =>
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const idMap = new Map<string, string>();
+  for (const n of source.nodes) {
+    idMap.set(n.id, newId());
+  }
+  const remap = (id?: string) => (id ? (idMap.get(id) ?? id) : id);
+  const remapClause = (c: BranchClause): BranchClause => ({
+    ...c,
+    nodeId: remap(c.nodeId),
+  });
+  const nodes = source.nodes.map((n) => {
+    const data = JSON.parse(JSON.stringify(n.data)) as Record<string, unknown>;
+    if (Array.isArray(data.sets)) {
+      data.sets = (data.sets as FieldSet[]).map((s) => ({ ...s, nodeId: remap(s.nodeId) }));
+    }
+    if (Array.isArray(data.clauses)) {
+      data.clauses = (data.clauses as BranchClause[]).map(remapClause);
+    }
+    if (Array.isArray(data.cases)) {
+      data.cases = (data.cases as BranchCase[]).map((r) => ({
+        ...r,
+        clauses: r.clauses.map(remapClause),
+      }));
+    }
+    if (typeof data.nodeId === "string") {
+      data.nodeId = remap(data.nodeId);
+    }
+    return {
+      id: idMap.get(n.id)!,
+      type: n.type,
+      position: { ...n.position },
+      data,
+    };
+  });
+  const edges = source.edges.map((e) => ({
+    id: newId(),
+    source: idMap.get(e.source) ?? e.source,
+    target: idMap.get(e.target) ?? e.target,
+    sourceHandle: e.sourceHandle,
+    targetHandle: e.targetHandle,
+  }));
+  return {
+    id: newId(),
+    name: copyName,
+    enabled: false,
+    nodes,
+    edges,
+  };
 }
 
 /** Point an inbound trigger at a message; conditions of another message no longer apply. */

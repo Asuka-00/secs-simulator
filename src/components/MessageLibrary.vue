@@ -29,6 +29,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [id: string];
   importSmd: [file: File];
+  exportSmd: [];
   add: [];
   editProperty: [message: PrefabMessage];
   editBody: [message: PrefabMessage];
@@ -154,6 +155,14 @@ onUnmounted(() => document.removeEventListener("click", onDocClick));
       <div class="btns">
         <el-button size="small" class="import" @click="filePicker?.open()">
           {{ t("library.importSmd") }}
+        </el-button>
+        <el-button
+          size="small"
+          class="export"
+          :disabled="messages.length === 0"
+          @click="emit('exportSmd')"
+        >
+          {{ t("library.exportSmd") }}
         </el-button>
         <UiFilePicker
           ref="filePicker"
@@ -291,7 +300,8 @@ onUnmounted(() => document.removeEventListener("click", onDocClick));
   gap: var(--space-2);
 }
 
-.btns .import {
+.btns .import,
+.btns .export {
   flex: 1;
 }
 

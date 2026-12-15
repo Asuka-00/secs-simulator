@@ -18,6 +18,8 @@ export const useSessionStore = defineStore("session", () => {
   const configs = ref<Record<string, SessionConfig>>({});
   /** Per-session log buffer (live from events + initial pull). */
   const logsBySession = ref<Record<string, LogEntry[]>>({});
+  /** Per-session KV variables (synced with backend + flow mutations). */
+  const varsBySession = ref<Record<string, Record<string, string>>>({});
   const activeSessionId = ref<string | null>(null);
   const busy = ref(false);
   const flowTick = ref<FlowTick | null>(null);
@@ -43,6 +45,12 @@ export const useSessionStore = defineStore("session", () => {
     const id = activeSessionId.value;
     if (!id) return [] as LogEntry[];
     return logsBySession.value[id] ?? [];
+  });
+
+  const activeVars = computed(() => {
+    const id = activeSessionId.value;
+    if (!id) return {} as Record<string, string>;
+    return varsBySession.value[id] ?? {};
   });
 
   function applySummary(summary: SessionSummary) {
@@ -74,6 +82,8 @@ export const useSessionStore = defineStore("session", () => {
       };
     } else if (ev.type === "log" && ev.entry) {
       appendLog(ev.sessionId, ev.entry);
+    } else if (ev.type === "vars_updated" && ev.vars) {
+      varsBySession.value = { ...varsBySession.value, [ev.sessionId]: ev.vars };
     } else if (ev.type === "flow_failed") {
       flowFailures.value[`${ev.sessionId}:${ev.flowId}`] = {
         nodeId: ev.nodeId ?? "",
@@ -126,6 +136,56 @@ export const useSessionStore = defineStore("session", () => {
     logsBySession.value[id] = [];
   }
 
+  async function loadVars(id: string) {
+    const vars = await invoke<Record<string, string>>("session_get_vars", { id });
+    varsBySession.value = { ...varsBySession.value, [id]: vars ?? {} };
+  }
+
+  async function saveVars(id: string, vars: Record<string, string>) {
+    const saved = await invoke<Record<string, string>>("session_set_vars", { id, vars });
+    varsBySession.value = { ...varsBySession.value, [id]: saved ?? vars };
+  }
+
+  async function duplicateSession(id: string, suffix: string) {
+    busy.value = true;
+    try {
+      const summary = await invoke<SessionSummary>("session_duplicate", { id, suffix });
+      await refreshList();
+      configs.value[summary.id] = await invoke<SessionConfig>("session_get_config", {
+        id: summary.id,
+      });
+      logsBySession.value[summary.id] = [];
+      activeSessionId.value = summary.id;
+      await loadVars(summary.id).catch(() => {});
+      return summary;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  async function openAllSessions() {
+    busy.value = true;
+    try {
+      sessions.value = await invoke<SessionSummary[]>("session_open_all");
+      if (activeSessionId.value) await loadLogs(activeSessionId.value).catch(() => {});
+    } finally {
+      await refreshList().catch(() => {});
+      busy.value = false;
+    }
+  }
+
+  async function closeAllSessions() {
+    busy.value = true;
+    try {
+      sessions.value = await invoke<SessionSummary[]>("session_close_all");
+      runningBySession.value = {};
+      if (activeSessionId.value) await loadLogs(activeSessionId.value).catch(() => {});
+    } finally {
+      await refreshList().catch(() => {});
+      busy.value = false;
+    }
+  }
+
   async function createSession(partial?: Partial<SessionConfig>) {
     busy.value = true;
     try {
@@ -155,6 +215,7 @@ export const useSessionStore = defineStore("session", () => {
       await invoke("session_remove", { id });
       delete configs.value[id];
       delete logsBySession.value[id];
+      delete varsBySession.value[id];
       delete runningBySession.value[id];
       if (activeSessionId.value === id) {
         activeSessionId.value = null;
@@ -176,6 +237,11 @@ export const useSessionStore = defineStore("session", () => {
     // Pull history (events may have been missed while another tab was active)
     try {
       await loadLogs(id);
+    } catch {
+      /* ignore */
+    }
+    try {
+      await loadVars(id);
     } catch {
       /* ignore */
     }
@@ -260,6 +326,7 @@ export const useSessionStore = defineStore("session", () => {
       await invoke<number>("scenario_import", { json });
       configs.value = {};
       logsBySession.value = {};
+      varsBySession.value = {};
       runningBySession.value = {};
       // ids may repeat across files; nothing remembered about them still applies
       flowFailures.value = {};
@@ -285,10 +352,12 @@ export const useSessionStore = defineStore("session", () => {
     sessions,
     configs,
     logsBySession,
+    varsBySession,
     activeSessionId,
     activeSession,
     activeConfig,
     activeLogs,
+    activeVars,
     busy,
     flowTick,
     flowFailures,
@@ -302,7 +371,12 @@ export const useSessionStore = defineStore("session", () => {
     refreshList,
     loadLogs,
     clearLogs,
+    loadVars,
+    saveVars,
     createSession,
+    duplicateSession,
+    openAllSessions,
+    closeAllSessions,
     removeSession,
     selectSession,
     saveConfig,

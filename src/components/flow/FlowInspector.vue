@@ -1,9 +1,16 @@
 <script setup lang="ts">
 import { computed, inject, type Ref } from "vue";
 import { useI18n } from "vue-i18n";
-import type { BranchClause, FlowNodeType } from "../../types/flow";
+import type { BranchClause, FlowNodeType, SetVarOp } from "../../types/flow";
 import type { PrefabMessage, Role } from "../../types/session";
-import { expectsReply, inboundPatch, resultMessage } from "../../utils/flowBranch";
+import {
+  expectsReply,
+  fieldOptions,
+  inboundPatch,
+  leafFields,
+  resultMessage,
+  sourceLabel,
+} from "../../utils/flowBranch";
 import { isHostToEquip, messageLeafLabel, sortTransactions } from "../../utils/messageTree";
 import FlowClauses from "./FlowClauses.vue";
 import FlowFieldSets from "./FlowFieldSets.vue";
@@ -72,6 +79,28 @@ function set(key: string, value: unknown) {
   if (!props.node) return;
   emit("patch", { ...props.node.data, [key]: value });
 }
+
+function setVarSourceOptions(nodeId?: string) {
+  const src = nodeId
+    ? props.ancestors.find((n) => n.id === nodeId)
+    : props.ancestors[0];
+  return src ? fieldOptions(resultMessage(src, props.catalog)) : [];
+}
+
+function onSetVarOp(op: SetVarOp) {
+  if (!props.node) return;
+  if (op === "copy") {
+    const src = props.ancestors[0];
+    const first = src ? leafFields(resultMessage(src, props.catalog))[0] : undefined;
+    patch({
+      op,
+      nodeId: src?.id,
+      fromPath: first?.value ?? ".",
+    });
+    return;
+  }
+  patch({ op });
+}
 </script>
 
 <template>
@@ -94,7 +123,9 @@ function set(key: string, value: unknown) {
                 ? t('flow.nodeDelay')
                 : ty === 'wait'
                   ? t('flow.nodeWait')
-                  : t('flow.nodeBranch')
+                  : ty === 'setVar'
+                    ? t('flow.nodeSetVar')
+                    : t('flow.nodeBranch')
         "
       >
         <el-button size="small" text type="danger" @click="emit('remove')">
@@ -229,6 +260,74 @@ function set(key: string, value: unknown) {
           @change="(v: number | undefined) => set('timeoutMs', v ?? 45000)"
         />
         </UiField>
+      </template>
+
+      <template v-else-if="ty === 'setVar'">
+        <UiField :label="t('flow.varName')">
+          <el-input
+            :model-value="(node.data.name as string) ?? ''"
+            size="small"
+            :placeholder="t('flow.varNamePh')"
+            @input="(v: string) => set('name', v)"
+          />
+        </UiField>
+        <UiField :label="t('flow.varOp')">
+          <el-select
+            :model-value="(node.data.op as SetVarOp) ?? 'set'"
+            size="small"
+            @change="onSetVarOp"
+          >
+            <el-option :label="t('flow.varOpSet')" value="set" />
+            <el-option :label="t('flow.varOpInc')" value="inc" />
+            <el-option :label="t('flow.varOpDec')" value="dec" />
+            <el-option :label="t('flow.varOpCopy')" value="copy" />
+          </el-select>
+        </UiField>
+        <template v-if="node.data.op === 'copy'">
+          <UiField :label="t('flow.source')">
+            <el-select
+              :model-value="(node.data.nodeId as string) ?? ''"
+              size="small"
+              :empty-values="[null, undefined]"
+              @change="(v: string) => patch({ nodeId: v || undefined, fromPath: '' })"
+            >
+              <el-option :label="t('flow.lastResult')" value="" />
+              <el-option
+                v-for="n in ancestors"
+                :key="n.id"
+                :label="sourceLabel(n, catalog, t)"
+                :value="n.id"
+              />
+            </el-select>
+          </UiField>
+          <el-tree-select
+            v-if="setVarSourceOptions(node.data.nodeId as string | undefined).length"
+            :model-value="(node.data.fromPath as string) ?? ''"
+            :data="setVarSourceOptions(node.data.nodeId as string | undefined)"
+            size="small"
+            check-strictly
+            default-expand-all
+            :render-after-expand="false"
+            :placeholder="t('flow.fieldFirst')"
+            @change="(v: string) => set('fromPath', v)"
+          />
+          <el-input
+            v-else
+            :model-value="(node.data.fromPath as string) ?? ''"
+            size="small"
+            :placeholder="t('flow.pathManual')"
+            @input="(v: string) => set('fromPath', v)"
+          />
+        </template>
+        <UiField v-else :label="t('flow.value')">
+          <el-input
+            :model-value="(node.data.value as string) ?? ''"
+            size="small"
+            :placeholder="t('flow.varValuePh')"
+            @input="(v: string) => set('value', v)"
+          />
+        </UiField>
+        <div class="ui-muted">{{ t("flow.varHint") }}</div>
       </template>
 
       <FlowBranchEditor

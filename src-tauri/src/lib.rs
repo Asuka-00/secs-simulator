@@ -13,22 +13,27 @@ use commands::app::{
     app_set_settings,
 };
 use commands::catalog::{
-    session_get_catalog, session_import_smd, session_new_blank_message, session_remove_message,
-    session_send_message, session_set_catalog, session_upsert_message,
+    session_add_message_from_sml, session_export_smd, session_get_catalog, session_import_smd,
+    session_new_blank_message, session_remove_message, session_save_smd, session_send_message,
+    session_set_catalog, session_upsert_message,
 };
 use commands::flow::{
     flow_run, flow_stop, session_get_flows, session_running_flows, session_set_flows,
 };
 use commands::message::{
-    session_clear_logs, session_export_logs, session_get_logs, session_send_sml, sml_parse,
+    session_clear_logs, session_export_logs, session_get_logs, session_save_logs, session_send_sml,
+    sml_parse,
 };
 use commands::scenario::{
-    scenario_export, scenario_save, scenario_export_path, scenario_get, scenario_import, scenario_import_path,
+    scenario_export, scenario_export_path, scenario_get, scenario_import, scenario_import_path,
+    scenario_save,
 };
 use commands::session::{
-    session_close, session_create, session_create_from_template, session_create_loopback_pair,
-    session_get_config, session_list, session_list_templates, session_open, session_remove,
-    session_update_config,
+    session_close, session_close_all, session_create, session_create_from_template,
+    session_create_loopback_pair, session_duplicate, session_get_config, session_get_vars,
+    session_list, session_list_templates, session_open, session_open_all, session_remove,
+    session_send_linktest, session_send_s9, session_send_separate, session_set_ar_delay,
+    session_set_vars, session_update_config,
 };
 use session::new_shared;
 use tauri::Manager;
@@ -66,13 +71,23 @@ pub fn run() {
             session_list,
             session_create,
             session_remove,
+            session_duplicate,
             session_update_config,
             session_get_config,
             session_open,
             session_close,
+            session_open_all,
+            session_close_all,
+            session_get_vars,
+            session_set_vars,
+            session_set_ar_delay,
+            session_send_linktest,
+            session_send_separate,
+            session_send_s9,
             session_get_logs,
             session_clear_logs,
             session_export_logs,
+            session_save_logs,
             session_list_templates,
             session_create_from_template,
             session_create_loopback_pair,
@@ -81,6 +96,9 @@ pub fn run() {
             session_upsert_message,
             session_remove_message,
             session_import_smd,
+            session_export_smd,
+            session_save_smd,
+            session_add_message_from_sml,
             session_new_blank_message,
             session_send_message,
             session_get_flows,

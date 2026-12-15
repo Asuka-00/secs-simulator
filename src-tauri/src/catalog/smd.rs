@@ -147,3 +147,194 @@ fn normalize_direction(raw: &str) -> String {
         raw.trim().to_string()
     }
 }
+
+/// Export prefabricated messages back to GWGEM-compatible `.SMD` XML.
+pub fn export_smd_xml(messages: &[PrefabMessage]) -> String {
+    let mut out = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<SECSMessage>\n");
+    for (idx, msg) in messages.iter().enumerate() {
+        let tag = xml_tag_name(&msg.message_name, msg.stream, msg.function, idx);
+        let dir = if msg.is_host_to_equip() {
+            "H-&gt;E"
+        } else if msg.is_equip_to_host() {
+            "H&lt;-E"
+        } else {
+            &xml_escape(&msg.direction)
+        };
+        let pair = if msg.pair_name.trim().is_empty() {
+            msg.sx_fy()
+        } else {
+            msg.pair_name.clone()
+        };
+        let desc = if msg.description.trim().is_empty() {
+            msg.message_name.clone()
+        } else {
+            msg.description.clone()
+        };
+        out.push_str(&format!("  <{tag}>\n"));
+        out.push_str("    <Header>\n");
+        out.push_str(&format!(
+            "      <MessageName>{}</MessageName>\n",
+            xml_escape(&msg.message_name)
+        ));
+        out.push_str(&format!(
+            "      <Description PairName=\"{}\">{}</Description>\n",
+            xml_escape(&pair),
+            xml_escape(&desc)
+        ));
+        out.push_str(&format!("      <Stream>{}</Stream>\n", msg.stream));
+        out.push_str(&format!("      <Function>{}</Function>\n", msg.function));
+        out.push_str(&format!("      <Direction>{dir}</Direction>\n"));
+        out.push_str(&format!("      <Wait>{}</Wait>\n", if msg.wait { "True" } else { "False" }));
+        out.push_str(&format!(
+            "      <AutoReply>{}</AutoReply>\n",
+            if msg.auto_reply { "True" } else { "False" }
+        ));
+        out.push_str(&format!(
+            "      <NoLogging>{}</NoLogging>\n",
+            if msg.no_logging { "True" } else { "False" }
+        ));
+        out.push_str("    </Header>\n");
+
+        let tree = if !msg.body_tree.is_empty() {
+            msg.body_tree.clone()
+        } else if let Ok(secs2) = msg.body_secs2() {
+            super::body_tree::secs2_to_body_tree(&secs2)
+        } else {
+            vec![]
+        };
+
+        if tree.is_empty() {
+            out.push_str("    <DataItem />\n");
+        } else {
+            out.push_str("    <DataItem>\n");
+            for item in &tree {
+                write_body_item(&mut out, item, 3);
+            }
+            out.push_str("    </DataItem>\n");
+        }
+        out.push_str(&format!("  </{tag}>\n"));
+    }
+    out.push_str("</SECSMessage>\n");
+    out
+}
+
+fn write_body_item(out: &mut String, item: &super::body_tree::BodyItem, indent: usize) {
+    let pad = "  ".repeat(indent);
+    let ty = item.item_type.to_ascii_uppercase();
+    let tag = match ty.as_str() {
+        "BOOLEAN" | "BOOL" => "Boolean",
+        "L" => "L",
+        "A" => "A",
+        "B" => "B",
+        "J" => "J",
+        "U1" => "U1",
+        "U2" => "U2",
+        "U4" => "U4",
+        "U8" => "U8",
+        "I1" => "I1",
+        "I2" => "I2",
+        "I4" => "I4",
+        "I8" => "I8",
+        "F4" => "F4",
+        "F8" => "F8",
+        _ => "A",
+    };
+    let name_attr = xml_escape(&item.name);
+    if tag == "L" {
+        let count = item.children.len();
+        if count == 0 {
+            out.push_str(&format!(
+                "{pad}<L Count=\"0\" Fixed=\"True\" ItemName=\"{name_attr}\" />\n"
+            ));
+        } else {
+            out.push_str(&format!(
+                "{pad}<L Count=\"{count}\" Fixed=\"True\" ItemName=\"{name_attr}\">\n"
+            ));
+            for child in &item.children {
+                write_body_item(out, child, indent + 1);
+            }
+            out.push_str(&format!("{pad}</L>\n"));
+        }
+        return;
+    }
+    let count = if tag == "A" || tag == "J" {
+        item.value.len()
+    } else {
+        item.value.split_whitespace().count()
+    };
+    let content = if (tag == "A" || tag == "J") && (item.value.starts_with(' ') || item.value.ends_with(' ')) {
+        format!("\"{}\"", xml_escape(&item.value))
+    } else {
+        xml_escape(&item.value)
+    };
+    if content.is_empty() {
+        out.push_str(&format!(
+            "{pad}<{tag} Count=\"{count}\" Fixed=\"True\" ItemName=\"{name_attr}\" />\n"
+        ));
+    } else {
+        out.push_str(&format!(
+            "{pad}<{tag} Count=\"{count}\" Fixed=\"True\" ItemName=\"{name_attr}\">{content}</{tag}>\n"
+        ));
+    }
+}
+
+fn xml_tag_name(name: &str, stream: i32, function: i32, idx: usize) -> String {
+    let mut s = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+            s.push(c);
+        } else if !s.ends_with('_') && !s.is_empty() {
+            s.push('_');
+        }
+    }
+    let s = s.trim_matches('_');
+    if s.is_empty() || !s.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') {
+        format!("S{stream}F{function}_{idx}")
+    } else {
+        s.to_string()
+    }
+}
+
+fn xml_escape(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for c in raw.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod smd_export_tests {
+    use super::*;
+
+    #[test]
+    fn default_smd_roundtrips_through_export() {
+        let cat = crate::catalog::default_catalog();
+        let xml = export_smd_xml(&cat.messages);
+        let parsed = parse_smd_xml(&xml).expect("exported SMD must parse");
+        assert_eq!(parsed.len(), cat.messages.len());
+        for (orig, back) in cat.messages.iter().zip(parsed.iter()) {
+            assert_eq!(orig.stream, back.stream);
+            assert_eq!(orig.function, back.function);
+            assert_eq!(orig.direction, back.direction);
+            assert_eq!(orig.wait, back.wait);
+            assert_eq!(orig.auto_reply, back.auto_reply);
+            assert_eq!(orig.no_logging, back.no_logging);
+            assert_eq!(
+                orig.body_secs2().unwrap(),
+                back.body_secs2().unwrap(),
+                "body mismatch on S{}F{} {}",
+                orig.stream,
+                orig.function,
+                orig.message_name
+            );
+        }
+    }
+}

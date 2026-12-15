@@ -68,7 +68,7 @@ function patchClause(j: number, next: Partial<BranchClause>) {
   </el-select>
 
   <div v-for="(c, j) in clauses" :key="j" class="clause ui-well">
-    <UiField v-if="pickSource" :label="t('flow.source')">
+    <UiField v-if="pickSource && c.field !== 'var'" :label="t('flow.source')">
       <el-select
         :model-value="c.nodeId ?? ''"
         size="small"
@@ -83,14 +83,23 @@ function patchClause(j: number, next: Partial<BranchClause>) {
       <el-select
         :model-value="c.field === 'ack' ? 'bodyPath' : c.field"
         size="small"
-        @change="(v: BranchClause['field']) => patchClause(j, { field: v, label: undefined })"
+        @change="(v: BranchClause['field']) => patchClause(j, { field: v, path: '', label: undefined })"
       >
         <el-option :label="t('flow.fieldBody')" value="bodyPath" />
+        <el-option :label="t('flow.fieldVar')" value="var" />
         <el-option label="SxFy" value="sxFy" />
         <el-option label="SML" value="sml" />
       </el-select>
     </UiField>
-    <template v-if="c.field === 'bodyPath' || c.field === 'ack'">
+    <el-input
+      v-if="c.field === 'var'"
+      :model-value="c.path ?? ''"
+      size="small"
+      :aria-label="t('flow.varName')"
+      :placeholder="t('flow.varNamePh')"
+      @input="(v: string) => patchClause(j, { path: v, label: v || undefined })"
+    />
+    <template v-else-if="c.field === 'bodyPath' || c.field === 'ack'">
       <el-tree-select
         v-if="options(c).length"
         :model-value="clauseField(c, sources, catalog)?.path"

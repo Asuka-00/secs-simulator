@@ -104,6 +104,41 @@ impl LogEntry {
             hex,
         }
     }
+
+    pub fn from_secs1(msg: &secs4rs::secs1::Secs1Message, direction: LogDirection) -> Self {
+        let stream = msg.get_stream();
+        let function = msg.get_function();
+        let wbit = msg.wbit();
+        let w = if wbit { " W" } else { "" };
+        let summary = format!("S{stream}F{function}{w}");
+        let sml = Some(format_sml_like(stream, function, wbit, msg.secs2()));
+        let source = crate::sml_bridge::to_sml(stream, function, wbit, msg.secs2());
+        let h = msg.header10_bytes();
+        let sys = u32::from_be_bytes([h[6], h[7], h[8], h[9]]);
+        let mut raw = Vec::new();
+        for blk in msg.to_blocks() {
+            raw.extend_from_slice(blk.get_bytes());
+        }
+        let hex = if raw.is_empty() {
+            Some(hex_encode(&h))
+        } else {
+            Some(hex_encode(&raw))
+        };
+        Self {
+            id: Uuid::new_v4().to_string(),
+            timestamp_ms: now_ms(),
+            direction,
+            stream: Some(stream as u8),
+            function: Some(function as u8),
+            wbit: Some(wbit),
+            system_bytes: Some(sys),
+            session: Some(msg.device_id()),
+            summary,
+            sml,
+            source,
+            hex,
+        }
+    }
 }
 
 /// Bounded ring buffer of log entries.
