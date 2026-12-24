@@ -1,20 +1,13 @@
+//! GEM Stream-7 工艺程序 ACK 辅助。
 //! GEM Stream-7 process-program ACK helpers.
-//!
-//! Source: `AbstractGem.S7f*` via shared `S7fx` (ACKC7 reply).
 
 use crate::hsms::HsmsMessage;
 use crate::hsms_ss::HsmsSsCommunicator;
-use crate::SecsMessage;
 
 use super::ack::Ackc7;
 use super::error::GemError;
 
-fn s7fx(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    func: i32,
-    ackc7: Ackc7,
-) -> Result<bool, GemError> {
+fn s7fx(comm: &HsmsSsCommunicator, primary: &HsmsMessage, func: i32, ackc7: Ackc7) -> Result<bool, GemError> {
     if !primary.wbit() {
         return Ok(false);
     }
@@ -22,102 +15,58 @@ fn s7fx(
     Ok(true)
 }
 
-/// S7F4 Process Program Acknowledge.
-pub fn s7f4(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    ackc7: Ackc7,
-) -> Result<bool, GemError> {
+/// S7F4 工艺程序确认。 / S7F4 Process Program Acknowledge.
+pub fn s7f4(comm: &HsmsSsCommunicator, primary: &HsmsMessage, ackc7: Ackc7) -> Result<bool, GemError> {
     s7fx(comm, primary, 4, ackc7)
 }
 
-/// S7F12 Matrix Acknowledge.
-pub fn s7f12(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    ackc7: Ackc7,
-) -> Result<bool, GemError> {
+/// S7F12 矩阵确认。 / S7F12 Matrix Acknowledge.
+pub fn s7f12(comm: &HsmsSsCommunicator, primary: &HsmsMessage, ackc7: Ackc7) -> Result<bool, GemError> {
     s7fx(comm, primary, 12, ackc7)
 }
 
-/// S7F14 Delete Process Program Acknowledge.
-pub fn s7f14(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    ackc7: Ackc7,
-) -> Result<bool, GemError> {
+/// S7F14 删除工艺程序确认。 / S7F14 Delete Process Program Acknowledge.
+pub fn s7f14(comm: &HsmsSsCommunicator, primary: &HsmsMessage, ackc7: Ackc7) -> Result<bool, GemError> {
     s7fx(comm, primary, 14, ackc7)
 }
 
-/// S7F16 Matrix Mode Acknowledge.
-pub fn s7f16(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    ackc7: Ackc7,
-) -> Result<bool, GemError> {
+/// S7F16 矩阵模式确认。 / S7F16 Matrix Mode Acknowledge.
+pub fn s7f16(comm: &HsmsSsCommunicator, primary: &HsmsMessage, ackc7: Ackc7) -> Result<bool, GemError> {
     s7fx(comm, primary, 16, ackc7)
 }
 
-/// S7F18 Delete Acknowledge.
-pub fn s7f18(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    ackc7: Ackc7,
-) -> Result<bool, GemError> {
+/// S7F18 删除确认。 / S7F18 Delete Acknowledge.
+pub fn s7f18(comm: &HsmsSsCommunicator, primary: &HsmsMessage, ackc7: Ackc7) -> Result<bool, GemError> {
     s7fx(comm, primary, 18, ackc7)
 }
 
-/// S7F24 Acknowledge.
-pub fn s7f24(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    ackc7: Ackc7,
-) -> Result<bool, GemError> {
+/// S7F24 确认。 / S7F24 Acknowledge.
+pub fn s7f24(comm: &HsmsSsCommunicator, primary: &HsmsMessage, ackc7: Ackc7) -> Result<bool, GemError> {
     s7fx(comm, primary, 24, ackc7)
 }
 
-/// S7F32 Acknowledge.
-pub fn s7f32(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    ackc7: Ackc7,
-) -> Result<bool, GemError> {
+/// S7F32 确认。 / S7F32 Acknowledge.
+pub fn s7f32(comm: &HsmsSsCommunicator, primary: &HsmsMessage, ackc7: Ackc7) -> Result<bool, GemError> {
     s7fx(comm, primary, 32, ackc7)
 }
 
-/// S7F38 Acknowledge.
-pub fn s7f38(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    ackc7: Ackc7,
-) -> Result<bool, GemError> {
+/// S7F38 确认。 / S7F38 Acknowledge.
+pub fn s7f38(comm: &HsmsSsCommunicator, primary: &HsmsMessage, ackc7: Ackc7) -> Result<bool, GemError> {
     s7fx(comm, primary, 38, ackc7)
 }
 
-/// S7F40 Acknowledge.
-pub fn s7f40(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    ackc7: Ackc7,
-) -> Result<bool, GemError> {
+/// S7F40 确认。 / S7F40 Acknowledge.
+pub fn s7f40(comm: &HsmsSsCommunicator, primary: &HsmsMessage, ackc7: Ackc7) -> Result<bool, GemError> {
     s7fx(comm, primary, 40, ackc7)
 }
 
-/// S7F42 Acknowledge.
-pub fn s7f42(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    ackc7: Ackc7,
-) -> Result<bool, GemError> {
+/// S7F42 确认。 / S7F42 Acknowledge.
+pub fn s7f42(comm: &HsmsSsCommunicator, primary: &HsmsMessage, ackc7: Ackc7) -> Result<bool, GemError> {
     s7fx(comm, primary, 42, ackc7)
 }
 
-/// S7F44 Acknowledge.
-pub fn s7f44(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    ackc7: Ackc7,
-) -> Result<bool, GemError> {
+/// S7F44 确认。 / S7F44 Acknowledge.
+pub fn s7f44(comm: &HsmsSsCommunicator, primary: &HsmsMessage, ackc7: Ackc7) -> Result<bool, GemError> {
     s7fx(comm, primary, 44, ackc7)
 }
 
@@ -161,10 +110,7 @@ mod tests {
         }
         active.open_active().unwrap();
         p.join().unwrap();
-        assert_eq!(
-            active.hsms_communicate_state(),
-            HsmsCommunicateState::Selected
-        );
+        assert_eq!(active.hsms_communicate_state(), HsmsCommunicateState::Selected);
         (active, passive)
     }
 
@@ -179,6 +125,7 @@ mod tests {
             assert!(s7f4(&pass, &primary, Ackc7::Accepted).unwrap());
         });
 
+        // Host 发送 S7F3 W（工艺程序请求形未完整建模）
         // Host sends S7F3 W (process program request shape not fully modeled)
         let reply = active
             .send_data(7, 3, true, Secs2::ascii("PPID").unwrap())
@@ -202,14 +149,8 @@ mod tests {
             assert!(s7f12(&pass, &primary, Ackc7::PermissionNotGranted).unwrap());
         });
 
-        let reply = active
-            .send_data(7, 11, true, Secs2::empty())
-            .unwrap()
-            .expect("S7F12");
-        assert_eq!(
-            Ackc7::from_secs2(reply.secs2()).unwrap(),
-            Ackc7::PermissionNotGranted
-        );
+        let reply = active.send_data(7, 11, true, Secs2::empty()).unwrap().expect("S7F12");
+        assert_eq!(Ackc7::from_secs2(reply.secs2()).unwrap(), Ackc7::PermissionNotGranted);
 
         worker.join().unwrap();
         active.close();

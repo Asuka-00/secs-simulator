@@ -1,5 +1,7 @@
+//! HSMS-GS（SEMI-E37.2）多会话通信器。
 //! HSMS-GS (SEMI-E37.2) multi-session communicator.
 //!
+//! 多会话外壳 + GS SELECT + Selected MainTask（DATA / SELECT / DESELECT / LINKTEST / SEPARATE）。
 //! Multi-session shell + GS SELECT + selected MainTask (DATA/SELECT/DESELECT/LINKTEST/SEPARATE).
 
 use std::collections::{HashMap, HashSet};
@@ -11,17 +13,17 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use crate::hsms::{
-    active_select_gs, build_data_message, build_data_reply, build_deselect_request_gs,
-    build_deselect_response, build_linktest_request, build_linktest_response,
-    build_reject_request, build_select_request_gs, build_select_response,
-    build_separate_request_gs, passive_select_gs, DeselectStatus, Error as HsmsError,
-    HsmsCommunicateState, HsmsConnectionMode, HsmsMessage, HsmsMessageType, HsmsSessionIo,
-    HsmsTcpChannel, RejectReason, SelectStatus, SystemBytesCounter,
+    active_select_gs, build_data_message, build_data_reply, build_deselect_request_gs, build_deselect_response,
+    build_linktest_request, build_linktest_response, build_reject_request, build_select_request_gs,
+    build_select_response, build_separate_request_gs, passive_select_gs, DeselectStatus, Error as HsmsError,
+    HsmsCommunicateState, HsmsConnectionMode, HsmsMessage, HsmsMessageType, HsmsSessionIo, HsmsTcpChannel,
+    RejectReason, SelectStatus, SystemBytesCounter,
 };
 use crate::property::{BooleanProperty, ObjectProperty, TimeoutAndUnit, TimeoutProperty};
 use crate::secs2::Secs2;
 use crate::timeout::SecsTimeout;
 
+/// Session-ID 超出 0..=0xFFFF（`AddSessionIdIllegalArgumentException`）。
 /// Session-ID out of 0..=0xFFFF (`AddSessionIdIllegalArgumentException`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AddSessionIdIllegalArgument;
@@ -34,7 +36,7 @@ impl std::fmt::Display for AddSessionIdIllegalArgument {
 
 impl std::error::Error for AddSessionIdIllegalArgument {}
 
-/// Unknown session (`HsmsGsUnknownSessionIdException`).
+/// 未知会话（`HsmsGsUnknownSessionIdException`）/ Unknown session (`HsmsGsUnknownSessionIdException`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UnknownSessionId;
 
@@ -46,11 +48,12 @@ impl std::fmt::Display for UnknownSessionId {
 
 impl std::error::Error for UnknownSessionId {}
 
-/// HSMS session handle (shell + communicate state).
+/// HSMS 会话句柄（外壳 + 通信状态）/ HSMS session handle (shell + communicate state).
 pub struct HsmsSession {
     session_id: i32,
     state: ObjectProperty<HsmsCommunicateState>,
-    /// Channel claimed (`SetChannel`); GS multi-session exclusive per session.
+    /// Channel 已占用（`SetChannel`）；HSMS-GS 每会话互斥。
+    /// Channel claimed (`SetChannel`); HSMS-GS multi-session exclusive per session.
     channel_held: AtomicBool,
 }
 
@@ -79,7 +82,7 @@ impl HsmsSession {
         self.state.get() == HsmsCommunicateState::Selected
     }
 
-    /// `SetChannel` — true if claimed.
+    /// `SetChannel` — 占用成功则为 true / true if claimed.
     pub fn try_set_channel(&self) -> bool {
         self.channel_held
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
@@ -98,12 +101,13 @@ impl HsmsSession {
     }
 }
 
-/// Decide SELECT.rsp status for a GS SELECT.req (parity with MainTask SELECT branch).
+/// 为 GS SELECT.req 判定 SELECT.rsp 状态（MainTask SELECT 分支）。
+/// Decide SELECT.rsp status for a GS SELECT.req (MainTask SELECT branch).
 ///
-/// - unknown session → ENTITY_UNKNOWN
-/// - already selected on this connection set → ENTITY_ACTIVED
-/// - session free → SUCCESS (caller SetChannel)
-/// - session channel held elsewhere → ENTITY_ALREADY_USED
+/// - 未知会话 → ENTITY_UNKNOWN / unknown session → ENTITY_UNKNOWN
+/// - 本连接集上已 Selected → ENTITY_ACTIVED / already selected on this connection set → ENTITY_ACTIVED
+/// - 会话空闲 → SUCCESS（调用方 SetChannel）/ session free → SUCCESS (caller SetChannel)
+/// - 会话 channel 被别处占用 → ENTITY_ALREADY_USED / session channel held elsewhere → ENTITY_ALREADY_USED
 pub fn gs_select_status(
     session_exists: bool,
     already_selected_on_channel: bool,
@@ -121,7 +125,7 @@ pub fn gs_select_status(
     SelectStatus::Success
 }
 
-/// HSMS-GS configuration.
+/// HSMS-GS 配置 / HSMS-GS configuration.
 pub struct HsmsGsCommunicatorConfig {
     session_ids: Mutex<HashSet<i32>>,
     connection_mode: ObjectProperty<HsmsConnectionMode>,
@@ -163,18 +167,11 @@ impl HsmsGsCommunicatorConfig {
         if !(0..=0xFFFF).contains(&session_id) {
             return Err(AddSessionIdIllegalArgument);
         }
-        Ok(self
-            .session_ids
-            .lock()
-            .expect("session ids")
-            .insert(session_id))
+        Ok(self.session_ids.lock().expect("session ids").insert(session_id))
     }
 
     pub fn remove_session_id(&self, session_id: i32) -> bool {
-        self.session_ids
-            .lock()
-            .expect("session ids")
-            .remove(&session_id)
+        self.session_ids.lock().expect("session ids").remove(&session_id)
     }
 
     pub fn session_ids(&self) -> HashSet<i32> {
@@ -207,7 +204,8 @@ impl HsmsGsCommunicatorConfig {
     }
 }
 
-/// HSMS-GS communicator: multi-session + one-shot select + long-lived selected MainTask.
+/// HSMS-GS 通信器：多会话 + 单次 Select + 长寿命 Selected MainTask。
+/// HSMS-GS communicator: multi-session + one-shot Select + long-lived selected MainTask.
 pub struct HsmsGsCommunicator {
     sessions: Arc<HashMap<i32, HsmsSession>>,
     mode: HsmsConnectionMode,
@@ -219,17 +217,17 @@ pub struct HsmsGsCommunicator {
     t8: Duration,
     is_equip: bool,
     sys_bytes: SystemBytesCounter,
-    /// Shared channel after successful select.
+    /// Select 成功后的共享 channel / Shared channel after successful Select.
     io: Mutex<Option<Arc<HsmsSessionIo>>>,
-    /// Session-IDs selected on the current channel.
+    /// 当前 channel 上已 Select 的 Session-ID / Session-IDs selected on the current channel.
     selected_on_channel: Arc<Mutex<HashSet<i32>>>,
-    /// DATA primaries delivered by GS MainTask.
+    /// GS MainTask 投递的 DATA primary / DATA primaries delivered by GS MainTask.
     data_rx: Mutex<Option<Receiver<HsmsMessage>>>,
     loop_handle: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl HsmsGsCommunicator {
-    /// `HsmsGsCommunicator.NewInstance(config)`.
+    /// 由配置构造通信器（`NewInstance`）/ Construct communicator from config (`NewInstance`).
     pub fn new_instance(config: &HsmsGsCommunicatorConfig) -> Self {
         let mode = config.connection_mode();
         let mut sessions = HashMap::new();
@@ -263,10 +261,7 @@ impl HsmsGsCommunicator {
     }
 
     pub fn selected_session_ids(&self) -> HashSet<i32> {
-        self.selected_on_channel
-            .lock()
-            .expect("selected")
-            .clone()
+        self.selected_on_channel.lock().expect("selected").clone()
     }
 
     pub fn get_hsms_sessions(&self) -> Vec<&HsmsSession> {
@@ -278,22 +273,17 @@ impl HsmsGsCommunicator {
     }
 
     pub fn get_hsms_session(&self, session_id: i32) -> Result<&HsmsSession, UnknownSessionId> {
-        self.sessions
-            .get(&session_id)
-            .ok_or(UnknownSessionId)
+        self.sessions.get(&session_id).ok_or(UnknownSessionId)
     }
 
     pub fn optional_hsms_session(&self, session_id: i32) -> Option<&HsmsSession> {
         self.sessions.get(&session_id)
     }
 
+    /// 在已有 `selected_on_channel` 会话的 channel 上，为 `session_id` 计算 SELECT.rsp 状态。
     /// Evaluate SELECT.rsp status for `session_id` on a channel that already has
     /// `selected_on_channel` session ids.
-    pub fn select_status_for(
-        &self,
-        session_id: i32,
-        selected_on_channel: &[i32],
-    ) -> SelectStatus {
+    pub fn select_status_for(&self, session_id: i32, selected_on_channel: &[i32]) -> SelectStatus {
         let already = selected_on_channel.contains(&session_id);
         let exists = self.exist_hsms_session(session_id);
         let held = self
@@ -303,6 +293,7 @@ impl HsmsGsCommunicator {
         gs_select_status(exists, already, held)
     }
 
+    /// 占用会话并标记 SELECTED（SUCCESS 应答路径之后）。
     /// Claim session and mark SELECTED (after SUCCESS reply path).
     pub fn select_session(&self, session_id: i32) -> Result<(), UnknownSessionId> {
         let s = self.get_hsms_session(session_id)?;
@@ -313,14 +304,12 @@ impl HsmsGsCommunicator {
         Ok(())
     }
 
+    /// 释放 channel / 离开 Selected（DESELECT 或 SEPARATE 路径）。
     /// Unset channel / leave selected (DESELECT or SEPARATE path).
     pub fn deselect_session(&self, session_id: i32) -> Result<(), UnknownSessionId> {
         let s = self.get_hsms_session(session_id)?;
         s.unset_channel();
-        self.selected_on_channel
-            .lock()
-            .expect("selected")
-            .remove(&session_id);
+        self.selected_on_channel.lock().expect("selected").remove(&session_id);
         Ok(())
     }
 
@@ -355,14 +344,13 @@ impl HsmsGsCommunicator {
         Ok(())
     }
 
+    /// Passive 单次：bind/accept → GS SELECT → SessionIo（无 MainTask；请用 [`open_passive`]）。
     /// Passive one-shot: bind/accept → GS SELECT → SessionIo (no MainTask; prefer [`open_passive`]).
     pub fn open_passive_select_once(&self) -> Result<SelectStatus, HsmsError> {
         if self.mode != HsmsConnectionMode::Passive {
             return Err(HsmsError::Protocol("connection mode is not PASSIVE"));
         }
-        let addr = self
-            .socket_addr
-            .ok_or(HsmsError::Protocol("socket address unset"))?;
+        let addr = self.socket_addr.ok_or(HsmsError::Protocol("socket address unset"))?;
 
         let listener = TcpListener::bind(addr).map_err(HsmsError::from)?;
         self.open.store(true, Ordering::SeqCst);
@@ -370,34 +358,26 @@ impl HsmsGsCommunicator {
 
         let select_stream = stream.try_clone().map_err(HsmsError::from)?;
         let mut ch = HsmsTcpChannel::new(select_stream);
-        let (sid, status) =
-            passive_select_gs(&mut ch, self.t7, |sid| self.select_status_callback(sid))?;
+        let (sid, status) = passive_select_gs(&mut ch, self.t7, |sid| self.select_status_callback(sid))?;
         drop(ch);
 
         if status == SelectStatus::Success {
             let _ = self.select_session(sid);
-            self.selected_on_channel
-                .lock()
-                .expect("selected")
-                .insert(sid);
-            let io = HsmsSessionIo::with_pass_through_t8(
-                stream,
-                Arc::new(crate::hsms::HsmsPassThrough::new()),
-                self.t8,
-            )?;
+            self.selected_on_channel.lock().expect("selected").insert(sid);
+            let io =
+                HsmsSessionIo::with_pass_through_t8(stream, Arc::new(crate::hsms::HsmsPassThrough::new()), self.t8)?;
             *self.io.lock().expect("io") = Some(Arc::new(io));
         }
         Ok(status)
     }
 
+    /// Active 单次：连接 → GS SELECT（无 MainTask；请用 [`open_active`]）。
     /// Active one-shot: connect → GS SELECT (no MainTask; prefer [`open_active`]).
     pub fn open_active_select_once(&self, session_id: i32) -> Result<SelectStatus, HsmsError> {
         if self.mode != HsmsConnectionMode::Active {
             return Err(HsmsError::Protocol("connection mode is not ACTIVE"));
         }
-        let addr = self
-            .socket_addr
-            .ok_or(HsmsError::Protocol("socket address unset"))?;
+        let addr = self.socket_addr.ok_or(HsmsError::Protocol("socket address unset"))?;
 
         let stream = TcpStream::connect(addr).map_err(HsmsError::from)?;
         self.open.store(true, Ordering::SeqCst);
@@ -412,28 +392,21 @@ impl HsmsGsCommunicator {
             if status == SelectStatus::Success {
                 let _ = self.select_session(session_id);
             }
-            self.selected_on_channel
-                .lock()
-                .expect("selected")
-                .insert(session_id);
-            let io = HsmsSessionIo::with_pass_through_t8(
-                stream,
-                Arc::new(crate::hsms::HsmsPassThrough::new()),
-                self.t8,
-            )?;
+            self.selected_on_channel.lock().expect("selected").insert(session_id);
+            let io =
+                HsmsSessionIo::with_pass_through_t8(stream, Arc::new(crate::hsms::HsmsPassThrough::new()), self.t8)?;
             *self.io.lock().expect("io") = Some(Arc::new(io));
         }
         Ok(status)
     }
 
+    /// Passive 长寿命：accept → GS SELECT → MainTask 循环。
     /// Passive long-lived: accept → GS SELECT → MainTask loop.
     pub fn open_passive(&self) -> Result<SelectStatus, HsmsError> {
         if self.mode != HsmsConnectionMode::Passive {
             return Err(HsmsError::Protocol("connection mode is not PASSIVE"));
         }
-        let addr = self
-            .socket_addr
-            .ok_or(HsmsError::Protocol("socket address unset"))?;
+        let addr = self.socket_addr.ok_or(HsmsError::Protocol("socket address unset"))?;
 
         let listener = TcpListener::bind(addr).map_err(HsmsError::from)?;
         self.open.store(true, Ordering::SeqCst);
@@ -441,29 +414,24 @@ impl HsmsGsCommunicator {
 
         let select_stream = stream.try_clone().map_err(HsmsError::from)?;
         let mut ch = HsmsTcpChannel::new(select_stream);
-        let (sid, status) =
-            passive_select_gs(&mut ch, self.t7, |sid| self.select_status_callback(sid))?;
+        let (sid, status) = passive_select_gs(&mut ch, self.t7, |sid| self.select_status_callback(sid))?;
         drop(ch);
 
         if status == SelectStatus::Success {
             let _ = self.select_session(sid);
-            self.selected_on_channel
-                .lock()
-                .expect("selected")
-                .insert(sid);
+            self.selected_on_channel.lock().expect("selected").insert(sid);
             self.install_live(stream)?;
         }
         Ok(status)
     }
 
+    /// Active 长寿命：连接 → 对 `session_id` 做 GS SELECT → MainTask 循环。
     /// Active long-lived: connect → GS SELECT for `session_id` → MainTask loop.
     pub fn open_active(&self, session_id: i32) -> Result<SelectStatus, HsmsError> {
         if self.mode != HsmsConnectionMode::Active {
             return Err(HsmsError::Protocol("connection mode is not ACTIVE"));
         }
-        let addr = self
-            .socket_addr
-            .ok_or(HsmsError::Protocol("socket address unset"))?;
+        let addr = self.socket_addr.ok_or(HsmsError::Protocol("socket address unset"))?;
 
         let stream = TcpStream::connect(addr).map_err(HsmsError::from)?;
         self.open.store(true, Ordering::SeqCst);
@@ -478,21 +446,17 @@ impl HsmsGsCommunicator {
             if status == SelectStatus::Success {
                 let _ = self.select_session(session_id);
             }
-            self.selected_on_channel
-                .lock()
-                .expect("selected")
-                .insert(session_id);
+            self.selected_on_channel.lock().expect("selected").insert(session_id);
             self.install_live(stream)?;
         }
         Ok(status)
     }
 
+    /// 在锁下快照会话 Arc，然后**不持锁**运行 `f`
+    /// （发送 / 应答等待可能阻塞 T3/T6 — 不得卡住拆除）。
     /// Snapshot session Arc under lock, then run `f` **without** holding the mutex
     /// (send/reply wait may block for T3/T6 — must not stall teardown).
-    fn with_io<R>(
-        &self,
-        f: impl FnOnce(&HsmsSessionIo) -> Result<R, HsmsError>,
-    ) -> Result<R, HsmsError> {
+    fn with_io<R>(&self, f: impl FnOnce(&HsmsSessionIo) -> Result<R, HsmsError>) -> Result<R, HsmsError> {
         let io = {
             let g = self.io.lock().expect("io");
             g.as_ref()
@@ -506,6 +470,7 @@ impl HsmsGsCommunicator {
         self.sys_bytes.next(self.is_equip, session_id)
     }
 
+    /// 发送已构造报文（T3/T6 应答等待；WaitUntilSended 始终有界）。
     /// Send built message (T3/T6 reply wait; WaitUntilSended always bounded).
     pub fn send(&self, msg: &HsmsMessage) -> Result<Option<HsmsMessage>, HsmsError> {
         let timeout = match HsmsSessionIo::reply_timeout_class(msg) {
@@ -517,8 +482,10 @@ impl HsmsGsCommunicator {
         self.with_io(|io| io.send(msg, timeout))
     }
 
+    /// 在在线 channel 上为另一会话发送 SELECT.req（`Session.Select`）。
     /// Send SELECT.req for another session on the live channel (`Session.Select`).
     ///
+    /// SUCCESS / ENTITY_ACTIVED 时在本地标记该会话为 Selected。
     /// On SUCCESS / ENTITY_ACTIVED, marks the session selected locally.
     pub fn select_req(&self, session_id: i32) -> Result<SelectStatus, HsmsError> {
         if !self.exist_hsms_session(session_id) {
@@ -526,9 +493,7 @@ impl HsmsGsCommunicator {
         }
         let sys = self.next_sys_bytes(session_id);
         let req = build_select_request_gs(session_id, sys)?;
-        let rsp = self
-            .send(&req)?
-            .ok_or(HsmsError::Protocol("SELECT.rsp missing"))?;
+        let rsp = self.send(&req)?.ok_or(HsmsError::Protocol("SELECT.rsp missing"))?;
         if rsp.message_type() != HsmsMessageType::SelectRsp {
             return Err(HsmsError::Protocol("not SELECT.rsp"));
         }
@@ -536,17 +501,12 @@ impl HsmsGsCommunicator {
         match status {
             SelectStatus::Success => {
                 let _ = self.select_session(session_id);
-                self.selected_on_channel
-                    .lock()
-                    .expect("selected")
-                    .insert(session_id);
+                self.selected_on_channel.lock().expect("selected").insert(session_id);
             }
             SelectStatus::EntityActived | SelectStatus::Actived => {
+                // 对端已 Selected；确保本地集合跟踪它。
                 // Already selected on peer; ensure local set tracks it.
-                self.selected_on_channel
-                    .lock()
-                    .expect("selected")
-                    .insert(session_id);
+                self.selected_on_channel.lock().expect("selected").insert(session_id);
                 if let Some(s) = self.sessions.get(&session_id) {
                     if !s.channel_held() {
                         let _ = s.try_set_channel();
@@ -559,6 +519,7 @@ impl HsmsGsCommunicator {
         Ok(status)
     }
 
+    /// 为已 Selected 会话发送 DESELECT.req（`Session.Deselect`）。
     /// Send DESELECT.req for a selected session (`Session.Deselect`).
     pub fn deselect_req(&self, session_id: i32) -> Result<DeselectStatus, HsmsError> {
         if !self.exist_hsms_session(session_id) {
@@ -566,9 +527,7 @@ impl HsmsGsCommunicator {
         }
         let sys = self.next_sys_bytes(session_id);
         let req = build_deselect_request_gs(session_id, sys)?;
-        let rsp = self
-            .send(&req)?
-            .ok_or(HsmsError::Protocol("DESELECT.rsp missing"))?;
+        let rsp = self.send(&req)?.ok_or(HsmsError::Protocol("DESELECT.rsp missing"))?;
         if rsp.message_type() != HsmsMessageType::DeselectRsp {
             return Err(HsmsError::Protocol("not DESELECT.rsp"));
         }
@@ -579,6 +538,7 @@ impl HsmsGsCommunicator {
         Ok(status)
     }
 
+    /// `Send(sessionId, strm, func, wbit, secs2)` — 会话必须已 Selected。
     /// `Send(sessionId, strm, func, wbit, secs2)` — session must be selected.
     pub fn send_data(
         &self,
@@ -596,7 +556,7 @@ impl HsmsGsCommunicator {
         self.send(&msg)
     }
 
-    /// Reply to primary DATA on `session_id`.
+    /// 在 `session_id` 上应答 primary DATA / Reply to primary DATA on `session_id`.
     pub fn send_data_reply(
         &self,
         session_id: i32,
@@ -611,9 +571,10 @@ impl HsmsGsCommunicator {
         Ok(())
     }
 
-    /// LINKTEST.req / wait rsp (T6).
+    /// LINKTEST.req / 等待 rsp（T6）/ LINKTEST.req / wait rsp (T6).
     pub fn send_linktest(&self) -> Result<bool, HsmsError> {
-        // GS linktest uses 0xFFFF device bytes on SS builder; serial only matters.
+        // HSMS-GS Linktest 在 SS 构造器上使用 0xFFFF device-bytes；仅序号有意义。
+        // HSMS-GS Linktest uses 0xFFFF device-bytes on SS builder; serial only matters.
         let sys = self.next_sys_bytes(0xFFFF);
         let req = build_linktest_request(sys)?;
         match self.send(&req)? {
@@ -622,12 +583,10 @@ impl HsmsGsCommunicator {
         }
     }
 
-    /// Poll next DATA primary from MainTask.
+    /// 从 MainTask 轮询下一条 DATA primary / Poll next DATA primary from MainTask.
     pub fn poll_data_message(&self, timeout: Duration) -> Result<Option<HsmsMessage>, HsmsError> {
         let g = self.data_rx.lock().expect("data_rx");
-        let rx = g
-            .as_ref()
-            .ok_or(HsmsError::Protocol("not selected / no session"))?;
+        let rx = g.as_ref().ok_or(HsmsError::Protocol("not selected / no session"))?;
         match rx.recv_timeout(timeout) {
             Ok(m) => Ok(Some(m)),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Ok(None),
@@ -635,15 +594,14 @@ impl HsmsGsCommunicator {
         }
     }
 
-    /// Block for next DATA primary.
+    /// 阻塞等待下一条 DATA primary / Block for next DATA primary.
     pub fn take_data_message(&self) -> Result<HsmsMessage, HsmsError> {
         let g = self.data_rx.lock().expect("data_rx");
-        let rx = g
-            .as_ref()
-            .ok_or(HsmsError::Protocol("not selected / no session"))?;
+        let rx = g.as_ref().ok_or(HsmsError::Protocol("not selected / no session"))?;
         rx.recv().map_err(|_| HsmsError::DetectTerminate)
     }
 
+    /// 为 `session_id` 发送 SEPARATE.req 并拆除 channel。
     /// SEPARATE.req for `session_id` and tear down channel.
     pub fn separate(&self, session_id: i32) -> Result<(), HsmsError> {
         let sys = self.next_sys_bytes(session_id);
@@ -665,12 +623,7 @@ impl HsmsGsCommunicator {
 
     fn teardown_live(&self) {
         self.teardown_live_io_only();
-        let ids: Vec<i32> = self
-            .selected_on_channel
-            .lock()
-            .expect("selected")
-            .drain()
-            .collect();
+        let ids: Vec<i32> = self.selected_on_channel.lock().expect("selected").drain().collect();
         for id in ids {
             if let Some(s) = self.sessions.get(&id) {
                 s.unset_channel();
@@ -678,13 +631,14 @@ impl HsmsGsCommunicator {
         }
     }
 
-    /// Shutdown channel and clear selection.
+    /// 关闭 channel 并清除 Select / Shutdown channel and clear selection.
     pub fn close(&self) {
         self.teardown_live();
         self.open.store(false, Ordering::SeqCst);
     }
 }
 
+/// GS MainTask：DATA / SELECT / DESELECT / LINKTEST / SEPARATE 分发。
 /// GS MainTask: DATA / SELECT / DESELECT / LINKTEST / SEPARATE dispatch.
 fn gs_main_loop(
     io: Arc<HsmsSessionIo>,
@@ -692,12 +646,7 @@ fn gs_main_loop(
     selected: Arc<Mutex<HashSet<i32>>>,
     data_tx: Sender<HsmsMessage>,
 ) {
-    loop {
-        let msg = match io.take_primary() {
-            Ok(m) => m,
-            Err(_) => break,
-        };
-
+    while let Ok(msg) = io.take_primary() {
         match msg.message_type() {
             HsmsMessageType::Data => {
                 let sid = msg.session_id();
@@ -750,16 +699,18 @@ fn gs_main_loop(
                 }
             }
             HsmsMessageType::SeparateReq => {
-                // SEMI E37 SEPARATE ends the HSMS connection regardless of session-id
-                // (parity with SS selected dispatch).
+                // SEMI E37 SEPARATE 结束 HSMS 连接，与 Session-ID 无关
+                // （与 HSMS-SS Selected 分发一致）。
+                // SEMI E37 SEPARATE ends the HSMS connection regardless of Session-ID
+                // (same as HSMS-SS selected dispatch).
                 let sid = msg.session_id();
                 let _ = selected.lock().expect("selected").remove(&sid);
                 if let Some(s) = sessions.get(&sid) {
                     s.unset_channel();
                 }
+                // 释放本 channel 上所有已 Selected 会话。
                 // Unset all selected sessions on this channel.
-                let remaining: Vec<i32> =
-                    selected.lock().expect("selected").iter().copied().collect();
+                let remaining: Vec<i32> = selected.lock().expect("selected").iter().copied().collect();
                 for id in remaining {
                     selected.lock().expect("selected").remove(&id);
                     if let Some(s) = sessions.get(&id) {
@@ -836,23 +787,11 @@ mod tests {
 
     #[test]
     fn hsmsgs_select_status_entity_codes() {
-        assert_eq!(
-            gs_select_status(false, false, false),
-            SelectStatus::EntityUnknown
-        );
-        assert_eq!(
-            gs_select_status(true, true, false),
-            SelectStatus::EntityActived
-        );
-        assert_eq!(
-            gs_select_status(true, false, true),
-            SelectStatus::EntityAlreadyUsed
-        );
-        assert_eq!(
-            gs_select_status(true, false, false),
-            SelectStatus::Success
-        );
-        // ENTITY_* status codes (wire byte[3])
+        assert_eq!(gs_select_status(false, false, false), SelectStatus::EntityUnknown);
+        assert_eq!(gs_select_status(true, true, false), SelectStatus::EntityActived);
+        assert_eq!(gs_select_status(true, false, true), SelectStatus::EntityAlreadyUsed);
+        assert_eq!(gs_select_status(true, false, false), SelectStatus::Success);
+        // ENTITY_* 状态码（线上 byte[3]）/ ENTITY_* status codes (wire byte[3])
         assert_eq!(SelectStatus::EntityUnknown.status_code(), 4);
         assert_eq!(SelectStatus::EntityAlreadyUsed.status_code(), 5);
         assert_eq!(SelectStatus::EntityActived.status_code(), 6);
@@ -865,23 +804,16 @@ mod tests {
         cfg.add_session_id(20).unwrap();
         let g = HsmsGsCommunicator::new_instance(&cfg);
 
-        assert_eq!(
-            g.select_status_for(99, &[]),
-            SelectStatus::EntityUnknown
-        );
+        assert_eq!(g.select_status_for(99, &[]), SelectStatus::EntityUnknown);
         assert_eq!(g.select_status_for(10, &[]), SelectStatus::Success);
 
         g.select_session(10).unwrap();
         assert!(g.get_hsms_session(10).unwrap().is_selected());
-        assert_eq!(
-            g.select_status_for(10, &[10]),
-            SelectStatus::EntityActived
-        );
-        // Held by session even if not listed on "this" channel set
-        assert_eq!(
-            g.select_status_for(10, &[]),
-            SelectStatus::EntityAlreadyUsed
-        );
+        assert_eq!(g.select_status_for(10, &[10]), SelectStatus::EntityActived);
+        // 即使未列在「本」channel 集合上，会话仍占用
+        // 即使不在本 channel 集合中，会话仍占用 channel。
+        // Held by session even if not listed on this channel set.
+        assert_eq!(g.select_status_for(10, &[]), SelectStatus::EntityAlreadyUsed);
 
         g.deselect_session(10).unwrap();
         assert!(!g.get_hsms_session(10).unwrap().channel_held());
@@ -903,7 +835,7 @@ mod tests {
         use std::thread;
         use std::time::Duration;
 
-        // --- SUCCESS path ---
+        // --- SUCCESS 路径 / SUCCESS path ---
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = probe.local_addr().unwrap();
         drop(probe);
@@ -938,7 +870,7 @@ mod tests {
         active.close();
         p.join().unwrap();
 
-        // --- ENTITY_UNKNOWN path ---
+        // --- ENTITY_UNKNOWN 路径 / ENTITY_UNKNOWN path ---
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = probe.local_addr().unwrap();
         drop(probe);
@@ -1002,7 +934,7 @@ mod tests {
         let p = thread::spawn(move || {
             let st = passive.open_passive().unwrap();
             assert_eq!(st, SelectStatus::Success);
-            // Receive DATA primary
+            // 接收 DATA primary / Receive DATA primary
             let primary = passive
                 .poll_data_message(Duration::from_secs(2))
                 .unwrap()
@@ -1010,18 +942,11 @@ mod tests {
             assert_eq!(primary.session_id(), 10);
             assert_eq!(primary.secs2().get_ascii().unwrap(), "GS-PING");
             passive
-                .send_data_reply(
-                    10,
-                    &primary,
-                    1,
-                    2,
-                    false,
-                    Secs2::ascii("GS-PONG").unwrap(),
-                )
+                .send_data_reply(10, &primary, 1, 2, false, Secs2::ascii("GS-PONG").unwrap())
                 .unwrap();
-            // LINKTEST auto-answered by MainTask
+            // LINKTEST 由 MainTask 自动应答 / LINKTEST auto-answered by MainTask
             thread::sleep(Duration::from_millis(100));
-            // Wait SEPARATE tear-down
+            // 等待 SEPARATE 拆除 / Wait SEPARATE tear-down
             thread::sleep(Duration::from_millis(200));
             passive.close();
         });
@@ -1047,7 +972,8 @@ mod tests {
 
     #[test]
     fn hsmsgs_data_not_selected_rejected() {
-        // After select session 10, DATA for session 20 → REJECT NOT_SELECTED (MainTask).
+        // Select 会话 10 之后，会话 20 的 DATA → REJECT NOT_SELECTED（MainTask）。
+        // After Select session 10, DATA for session 20 → REJECT NOT_SELECTED (MainTask).
         use std::net::TcpListener;
         use std::thread;
         use std::time::Duration;
@@ -1075,7 +1001,9 @@ mod tests {
 
         let p = thread::spawn(move || {
             assert_eq!(passive.open_passive().unwrap(), SelectStatus::Success);
-            // No DATA should be delivered for session 20 (REJECT NOT_SELECTED on wire).
+            // 会话 20 不应投递 DATA（线上 REJECT NOT_SELECTED）。
+            // 会话 20 不应投递 DATA（线上 REJECT NOT_SELECTED）。
+            // No DATA for session 20 (REJECT NOT_SELECTED on wire).
             let none = passive
                 .poll_data_message(Duration::from_millis(400))
                 .expect("channel still up while active open");
@@ -1085,6 +1013,8 @@ mod tests {
 
         thread::sleep(Duration::from_millis(30));
         active.open_active(10).unwrap();
+        // 构造会话 20（未 Selected）的 DATA — 即发即弃。
+        // 构造会话 20 的 DATA（未 Selected）— 发后不管。
         // Craft DATA with session 20 (not selected) — fire-and-forget.
         let sys = [0, 0, 0, 9];
         let bad = build_data_message(20, 1, 1, false, Secs2::ascii("X").unwrap(), sys).unwrap();
@@ -1125,6 +1055,8 @@ mod tests {
 
         let p = thread::spawn(move || {
             assert_eq!(passive.open_passive().unwrap(), SelectStatus::Success);
+            // 经 MainTask 等待第二次 SELECT（会话 20），然后会话 20 上的 DATA。
+            // 等 MainTask 处理会话 20 的第二条 SELECT，再发 DATA。
             // Wait for second SELECT (session 20) via MainTask, then DATA on 20.
             let primary = passive
                 .poll_data_message(Duration::from_secs(3))
@@ -1135,6 +1067,8 @@ mod tests {
             passive
                 .send_data_reply(20, &primary, 1, 2, false, Secs2::ascii("OK20").unwrap())
                 .unwrap();
+            // 允许 MainTask 处理 DESELECT.req。
+            // 让 MainTask 处理 DESELECT.req。
             // Allow DESELECT.req to be processed by MainTask.
             thread::sleep(Duration::from_millis(250));
             assert!(
@@ -1149,23 +1083,24 @@ mod tests {
         assert_eq!(active.open_active(10).unwrap(), SelectStatus::Success);
         assert!(active.selected_session_ids().contains(&10));
 
-        // Second session on same channel.
+        // 同一 channel 上的第二会话 / Second session on same channel.
         let st = active.select_req(20).unwrap();
         assert_eq!(st, SelectStatus::Success);
         assert!(active.selected_session_ids().contains(&20));
         assert!(active.get_hsms_session(20).unwrap().is_selected());
 
-        // Re-select → ENTITY_ACTIVED
+        // 再次 Select → ENTITY_ACTIVED / Re-select → ENTITY_ACTIVED
         let st2 = active.select_req(20).unwrap();
         assert_eq!(st2, SelectStatus::EntityActived);
 
-        // DATA on session 20.
+        // 会话 20 上的 DATA / DATA on session 20.
         let reply = active
             .send_data(20, 1, 1, true, Secs2::ascii("S20").unwrap())
             .unwrap()
             .expect("reply");
         assert_eq!(reply.secs2().get_ascii().unwrap(), "OK20");
 
+        // Deselect 会话 20；会话 10 保留。
         // Deselect session 20; session 10 remains.
         let ds = active.deselect_req(20).unwrap();
         assert_eq!(ds, DeselectStatus::Success);
@@ -1177,7 +1112,7 @@ mod tests {
             .to_string()
             .contains("not selected"));
 
-        // Unknown local session
+        // 未知本地会话 / Unknown local session
         assert!(active.select_req(99).is_err());
 
         let passive = p.join().unwrap();
@@ -1195,7 +1130,7 @@ mod tests {
         let addr = probe.local_addr().unwrap();
         drop(probe);
 
-        // Passive only knows session 10.
+        // Passive 只知道会话 10 / Passive only knows session 10.
         let p_cfg = HsmsGsCommunicatorConfig::new();
         p_cfg.add_session_id(10).unwrap();
         p_cfg.set_connection_mode(HsmsConnectionMode::Passive);
@@ -1204,6 +1139,7 @@ mod tests {
         p_cfg.timeout().set_t7(5.0);
         let passive = HsmsGsCommunicator::new_instance(&p_cfg);
 
+        // Active 有 10 和 20，但对端没有 20。
         // Active has 10 and 20, but peer has no 20.
         let a_cfg = HsmsGsCommunicatorConfig::new();
         a_cfg.add_session_id(10).unwrap();

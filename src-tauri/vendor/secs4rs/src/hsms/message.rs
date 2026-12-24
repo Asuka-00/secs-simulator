@@ -1,18 +1,23 @@
+//! 由 10 字节头 + 可选 SECS-II 体构成的 HSMS 报文。
 //! HSMS message from 10-byte header + optional SECS-II body.
-//!
-//! Source: `HsmsMessage` / `AbstractHsmsMessage`.
 
 use crate::secs2::Secs2;
 use crate::secs_message::SecsMessage;
+use std::sync::Arc;
 
 use super::error::{Error, Result};
 use super::message_type::HsmsMessageType;
 
 const HEADER_SIZE: usize = 10;
 
-/// HSMS message (header + SECS-II body).
+/// HSMS 报文（头 + SECS-II 体）/ HSMS message (header + SECS-II body).
 #[derive(Debug, Clone, PartialEq)]
 pub struct HsmsMessage {
+    inner: Arc<HsmsMessageInner>,
+}
+
+#[derive(Debug, PartialEq)]
+struct HsmsMessageInner {
     header: [u8; HEADER_SIZE],
     body: Secs2,
     msg_type: HsmsMessageType,
@@ -24,12 +29,12 @@ pub struct HsmsMessage {
 }
 
 impl HsmsMessage {
-    /// Head-only message (`HsmsMessage.Of(header)` with empty body).
+    /// 仅头报文（空体）/ Head-only message (empty body).
     pub fn of(header: &[u8]) -> Result<Self> {
         Self::of_with_body(header, Secs2::empty())
     }
 
-    /// Header + body (`HsmsMessage.Of(header, body)`).
+    /// 头 + 体 / Header + body.
     pub fn of_with_body(header: &[u8], body: Secs2) -> Result<Self> {
         if header.len() != HEADER_SIZE {
             return Err(Error::HeaderByteLength);
@@ -40,7 +45,8 @@ impl HsmsMessage {
         let msg_type = HsmsMessageType::get(h[4], h[5]);
         let is_data = msg_type == HsmsMessageType::Data;
 
-        // Session id = header[0..1] BE; control 0xFFFF → -1 (AbstractHsmsMessage).
+        // Session-ID = header[0..1] 大端；控制报文 0xFFFF → -1。
+        // Session-ID = header[0..1] BE; control 0xFFFF → -1.
         let session_u = ((u16::from(h[0]) << 8) | u16::from(h[1])) as i32;
         let session_id = if is_data {
             session_u
@@ -60,6 +66,7 @@ impl HsmsMessage {
         };
 
         Ok(Self {
+            inner: Arc::new(HsmsMessageInner {
             header: h,
             body,
             msg_type,
@@ -68,56 +75,58 @@ impl HsmsMessage {
             stream,
             function,
             wbit,
+            }),
         })
     }
 
     pub fn message_type(&self) -> HsmsMessageType {
-        self.msg_type
+        self.inner.msg_type
     }
 
     pub fn is_data_message(&self) -> bool {
-        self.is_data
+        self.inner.is_data
     }
 
     pub fn p_type(&self) -> u8 {
-        self.msg_type.p_type()
+        self.inner.msg_type.p_type()
     }
 
     pub fn s_type(&self) -> u8 {
-        self.msg_type.s_type()
+        self.inner.msg_type.s_type()
     }
 
     pub fn header10_bytes(&self) -> [u8; HEADER_SIZE] {
-        self.header
+        self.inner.header
     }
 
     pub fn secs2(&self) -> &Secs2 {
-        &self.body
+        &self.inner.body
     }
 
     pub fn session_id(&self) -> i32 {
-        self.session_id
+        self.inner.session_id
     }
 
     pub fn device_id(&self) -> i32 {
-        self.session_id
+        self.inner.session_id
     }
 
     pub fn get_stream(&self) -> i32 {
-        self.stream
+        self.inner.stream
     }
 
     pub fn get_function(&self) -> i32 {
-        self.function
+        self.inner.function
     }
 
     pub fn wbit(&self) -> bool {
-        self.wbit
+        self.inner.wbit
     }
 
-    /// System bytes key: header bytes 6..9 as big-endian u32 (as i64 for parity).
+    /// system-bytes 键：头字节 6..9 大端 u32（以 i64 表示）。
+    /// System-bytes key: header bytes 6..9 as big-endian u32 (as i64).
     pub fn system_bytes_key(&self) -> i64 {
-        let b = &self.header;
+        let b = &self.inner.header;
         (((b[6] as i64) << 24) & 0xFF00_0000)
             | (((b[7] as i64) << 16) & 0x00FF_0000)
             | (((b[8] as i64) << 8) & 0x0000_FF00)
@@ -127,31 +136,31 @@ impl HsmsMessage {
 
 impl SecsMessage for HsmsMessage {
     fn get_stream(&self) -> i32 {
-        self.stream
+        self.inner.stream
     }
 
     fn get_function(&self) -> i32 {
-        self.function
+        self.inner.function
     }
 
     fn wbit(&self) -> bool {
-        self.wbit
+        self.inner.wbit
     }
 
     fn secs2(&self) -> &Secs2 {
-        &self.body
+        &self.inner.body
     }
 
     fn device_id(&self) -> i32 {
-        self.session_id
+        self.inner.session_id
     }
 
     fn session_id(&self) -> i32 {
-        self.session_id
+        self.inner.session_id
     }
 
     fn header10_bytes(&self) -> [u8; 10] {
-        self.header
+        self.inner.header
     }
 }
 
@@ -161,12 +170,12 @@ mod tests {
 
     #[test]
     fn hsms_message_of_header() {
-        // SELECT_REQ header: p=0 s=1 at bytes[4],[5]
+        // SELECT_REQ 头：p=0 s=1 在 bytes[4],[5] / SELECT_REQ header: p=0 s=1 at bytes[4],[5]
         let header = [0xFF, 0xFF, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01];
         let m = HsmsMessage::of(&header).unwrap();
         assert_eq!(m.message_type(), HsmsMessageType::SelectReq);
         assert!(!m.is_data_message());
-        assert_eq!(m.session_id(), -1); // 0xFFFF on control
+        assert_eq!(m.session_id(), -1); // 控制报文 0xFFFF / 0xFFFF on control
     }
 
     #[test]
@@ -177,10 +186,9 @@ mod tests {
 
     #[test]
     fn hsms_data_message() {
-        // DATA: p=0 s=0; W-bit on stream high bit. S1F1 W.
-        let header = [
-            0x00, 0x0A, 0x81, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05,
-        ];
+        // DATA：p=0 s=0；W-bit 在 Stream 高位。S1F1 W。
+        // DATA: p=0 s=0; W-bit on Stream high bit. S1F1 W.
+        let header = [0x00, 0x0A, 0x81, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05];
         let m = HsmsMessage::of(&header).unwrap();
         assert!(m.is_data_message());
         assert_eq!(m.message_type(), HsmsMessageType::Data);
@@ -193,9 +201,7 @@ mod tests {
     #[test]
     fn hsms_message_implements_secs_message() {
         use crate::secs_message::SecsMessage as SM;
-        let header = [
-            0x00, 0x0A, 0x81, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05,
-        ];
+        let header = [0x00, 0x0A, 0x81, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05];
         let m = HsmsMessage::of(&header).unwrap();
         assert_eq!(SM::get_stream(&m), 1);
         assert_eq!(SM::get_function(&m), 1);
@@ -207,11 +213,9 @@ mod tests {
 
     #[test]
     fn hsms_message_header_preserved() {
-        // Secs4Net.Tests: hsms-message-header-preserved
-        // SELECT_REQ: device=0x0005, p/s=0/1, sysbytes=AA BB CC DD
-        let primary_header = [
-            0x00, 0x05, 0x00, 0x00, 0x00, 0x01, 0xAA, 0xBB, 0xCC, 0xDD,
-        ];
+        // SELECT_REQ：Device-ID=0x0005，p/s=0/1，system-bytes=AA BB CC DD
+        // SELECT_REQ: Device-ID=0x0005, p/s=0/1, system-bytes=AA BB CC DD
+        let primary_header = [0x00, 0x05, 0x00, 0x00, 0x00, 0x01, 0xAA, 0xBB, 0xCC, 0xDD];
         let m = HsmsMessage::of(&primary_header).unwrap();
         let h = m.header10_bytes();
         assert_eq!(h.len(), 10);

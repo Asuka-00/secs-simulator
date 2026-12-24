@@ -1,7 +1,8 @@
-//! Set reactive property (oracle Batch3 path).
+//! 集合响应式属性。
+//! Set reactive property.
 //!
-//! Source: `SetProperty` / `AbstractSetProperty` / `AbstractCollectionProperty`.
-//! `Add` returns whether the set changed (ISet semantics); duplicates do not notify.
+//! `add` 返回集合是否变化（集合语义）；重复元素不通知。
+//! `add` returns whether the set changed (set semantics); duplicates do not notify.
 
 use std::collections::HashSet;
 use std::hash::Hash;
@@ -10,7 +11,7 @@ use std::time::Duration;
 use super::cell::{ListenerId, Property, WaitTimeout};
 use super::timeout::TimeUnit;
 
-/// Set property (`SetProperty<E>`).
+/// 集合属性 / Set property.
 #[derive(Clone)]
 pub struct SetProperty<T>
 where
@@ -23,41 +24,42 @@ impl<T> SetProperty<T>
 where
     T: Clone + Eq + Hash + Send + 'static,
 {
-    /// `SetProperty.NewInstance()` — empty set.
+    /// 构造空集合 / Construct an empty set.
     pub fn new() -> Self {
         Self {
             inner: Property::new(HashSet::new()),
         }
     }
 
-    /// `SetProperty.NewInstance(initial)`.
+    /// 以初值构造 / Construct with initial elements.
     pub fn with_initial(initial: impl IntoIterator<Item = T>) -> Self {
         Self {
             inner: Property::new(initial.into_iter().collect()),
         }
     }
 
-    /// Element count (`Count`).
+    /// 元素个数 / Element count.
     pub fn count(&self) -> usize {
         self.inner.get().len()
     }
 
-    /// Whether empty.
+    /// 是否为空 / Whether empty.
     pub fn is_empty(&self) -> bool {
         self.inner.get().is_empty()
     }
 
-    /// Snapshot of the set.
+    /// 集合快照 / Snapshot of the set.
     pub fn to_set(&self) -> HashSet<T> {
         self.inner.get()
     }
 
-    /// `Contains(item)`.
+    /// 是否包含该元素 / Whether the set contains `item`.
     pub fn contains(&self, item: &T) -> bool {
         self.inner.get().contains(item)
     }
 
-    /// `ISet.Add(item)` — returns whether the set changed (duplicate → false, no notify).
+    /// 插入元素；返回是否变化（重复 → false，不通知）。
+    /// Insert item; returns whether the set changed (duplicate → false, no notify).
     pub fn add(&self, item: T) -> bool {
         let mut s = self.inner.get();
         if s.insert(item) {
@@ -68,7 +70,7 @@ where
         }
     }
 
-    /// `Remove(item)` — returns whether removed.
+    /// 移除元素；返回是否已移除 / Remove item; returns whether removed.
     pub fn remove(&self, item: &T) -> bool {
         let mut s = self.inner.get();
         if s.remove(item) {
@@ -79,37 +81,29 @@ where
         }
     }
 
-    /// `Clear()` — notifies only if was non-empty.
+    /// 清空；仅原先非空时通知 / Clear; notifies only if was non-empty.
     pub fn clear(&self) {
         if !self.is_empty() {
             self.inner.set(HashSet::new());
         }
     }
 
-    /// `WaitUntilIsNotEmpty()`.
+    /// 等到非空 / Wait until not empty.
     pub fn wait_until_is_not_empty(&self) {
         self.inner.wait_until(|s| !s.is_empty());
     }
 
-    /// Timed `WaitUntilIsNotEmpty`.
-    pub fn wait_until_is_not_empty_timeout(
-        &self,
-        timeout: i64,
-        unit: TimeUnit,
-    ) -> Result<(), WaitTimeout> {
+    /// 限时等到非空 / Timed wait until not empty.
+    pub fn wait_until_is_not_empty_timeout(&self, timeout: i64, unit: TimeUnit) -> Result<(), WaitTimeout> {
         self.inner
             .wait_until_timeout(|s| !s.is_empty(), unit.to_std_duration(timeout))
     }
 
-    pub fn wait_until_is_not_empty_duration(
-        &self,
-        timeout: Duration,
-    ) -> Result<(), WaitTimeout> {
-        self.inner
-            .wait_until_timeout(|s| !s.is_empty(), timeout)
+    pub fn wait_until_is_not_empty_duration(&self, timeout: Duration) -> Result<(), WaitTimeout> {
+        self.inner.wait_until_timeout(|s| !s.is_empty(), timeout)
     }
 
-    /// `WaitUntilIsEmpty()`.
+    /// 等到为空 / Wait until empty.
     pub fn wait_until_is_empty(&self) {
         self.inner.wait_until(|s| s.is_empty());
     }
@@ -149,10 +143,9 @@ mod tests {
 
     #[test]
     fn setproperty_add_remove() {
-        // Secs4Net.Tests: setproperty-add-remove
         let sp = SetProperty::new();
         assert!(sp.add(5));
-        assert!(!sp.add(5)); // duplicate → false
+        assert!(!sp.add(5)); // 重复 → false / duplicate → false
         assert!(sp.contains(&5));
         assert!(sp.remove(&5));
         assert_eq!(sp.count(), 0);
@@ -166,7 +159,7 @@ mod tests {
         sp.add_change_listener(move |_| {
             h.fetch_add(1, Ordering::SeqCst);
         });
-        // immediate notify on add_change_listener
+        // 注册监听器时立即通知一次 / Immediate notify on add_change_listener
         assert_eq!(hits.load(Ordering::SeqCst), 1);
         assert!(sp.add(1));
         assert_eq!(hits.load(Ordering::SeqCst), 2);

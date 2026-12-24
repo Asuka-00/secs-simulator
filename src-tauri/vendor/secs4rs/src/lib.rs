@@ -1,14 +1,13 @@
-//! secs4rs — idiomatic Rust SECS/GEM stack with **result parity** against Secs4Net.
+//! 惯用 Rust 实现的 SECS/GEM 协议栈，基于
+//! [secs4java8](https://github.com/kenta-shimizu/secs4java8)。
+//! Idiomatic Rust SECS/GEM stack based on secs4java8.
 //!
-//! Hard constraint: wire bytes, timeouts, state machines, and distinguishable
-//! errors match Secs4Net. Internal structure is free to be idiomatic Rust.
-//!
-//! Authoritative source: `../../Secs4Net/` (C#). Ambiguity: `../../secs4java8/`.
+//! 线字节、超时、状态机与可区分错误与上游一致；内部为惯用 Rust。
+//! Wire bytes, timeouts, state machines, and distinguishable errors match
+//! the upstream. Internals are idiomatic Rust.
 
 #![forbid(unsafe_code)]
 #![deny(rust_2018_idioms)]
-// Allow empty modules during scaffolding; tighten as slices land.
-#![allow(dead_code, unused_imports)]
 
 pub mod gem;
 pub mod hsms;
@@ -24,17 +23,8 @@ pub mod sml;
 pub mod timeout;
 pub mod util;
 
-/// Phase 9 integration smokes (GEM session + optional C# interop).
-#[cfg(test)]
-mod phase9;
-
 pub use open_close::{OpenAndCloseable, OpenCloseError, OpenCloseState};
 pub use secs_message::SecsMessage;
 
-/// Zero-dependency test harness (mirrors `Secs4Net.Tests.T`).
-/// Available to integration-style unit tests under `#[cfg(test)]`.
-#[doc(hidden)]
-pub mod t;
-
-/// Crate version string.
+/// crate 版本 / crate version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

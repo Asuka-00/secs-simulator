@@ -1,6 +1,5 @@
+//! SECS-I 数据报文：头字段 + 块 + SECS-II 体。
 //! SECS-I data message: header fields + blocks + SECS-II body.
-//!
-//! Source: `Secs1ValidMessage` / `AbstractSecs1MessageBuilder`.
 
 use crate::secs2::Secs2;
 
@@ -9,7 +8,7 @@ use super::error::{Error, Result};
 
 const HEADER_SIZE: usize = 10;
 
-/// SECS-I message (valid path used by Batch5 oracle).
+/// SECS-I 报文。 / SECS-I message.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Secs1Message {
     header: [u8; HEADER_SIZE],
@@ -24,9 +23,8 @@ pub struct Secs1Message {
 }
 
 impl Secs1Message {
+    /// 构建数据报文：将 SECS-II 线字节拆成 ≤244 字节的块。
     /// Build data message: split SECS-II wire into ≤244-byte blocks.
-    ///
-    /// `Secs1MessageBuilder.BuildDataMessage(header, body)`.
     pub fn build_data_message(header: &[u8], body: Secs2) -> Result<Self> {
         if header.len() != HEADER_SIZE {
             return Err(Error::HeaderByteLength);
@@ -39,21 +37,20 @@ impl Secs1Message {
             return Err(Error::TooBigMessageBody);
         }
 
+        // 空线字节仍会从 get_bytes_list 得到一个空尾块。
         // Empty wire still yields one empty trailing chunk from get_bytes_list.
         let mut blocks = Vec::with_capacity(chunks.len().max(1));
-        let mut block_num = Secs1MessageBlock::ONE;
         let m = chunks.len().saturating_sub(1);
 
-        for (i, chunk) in chunks.iter().enumerate() {
-            let ebit = i == m;
-            blocks.push(build_block(&h, chunk, ebit, block_num));
-            block_num += 1;
+        for (block_num, (i, chunk)) in (Secs1MessageBlock::ONE..).zip(chunks.iter().enumerate()) {
+            blocks.push(build_block(&h, chunk, i == m, block_num));
         }
 
         Ok(Self::from_parts(h, body, blocks, true))
     }
 
-    /// Reassemble from blocks (`BuildFromBlocks`). Invalid sequence → `Error::InvalidBlocks`.
+    /// 从块重组；序列无效则 `Error::InvalidBlocks`。
+    /// Reassemble from blocks. Invalid sequence → `Error::InvalidBlocks`.
     pub fn build_from_blocks(blocks: &[Secs1MessageBlock]) -> Result<Self> {
         if blocks.is_empty() {
             return Err(Error::EmptyBlockList);
@@ -83,17 +80,11 @@ impl Secs1Message {
         Ok(Self::from_parts(h, body, blocks.to_vec(), true))
     }
 
-    fn from_parts(
-        header: [u8; HEADER_SIZE],
-        body: Secs2,
-        blocks: Vec<Secs1MessageBlock>,
-        valid_blocks: bool,
-    ) -> Self {
+    fn from_parts(header: [u8; HEADER_SIZE], body: Secs2, blocks: Vec<Secs1MessageBlock>, valid_blocks: bool) -> Self {
         let stream = i32::from(header[2]) & 0x7F;
         let function = i32::from(header[3]) & 0xFF;
         let wbit = (i32::from(header[2]) & 0x80) == 0x80;
-        let device_id =
-            ((i32::from(header[0]) << 8) & 0x0000_7F00) | (i32::from(header[1]) & 0xFF);
+        let device_id = ((i32::from(header[0]) << 8) & 0x0000_7F00) | (i32::from(header[1]) & 0xFF);
         let rbit = (i32::from(header[0]) & 0x80) == 0x80;
         Self {
             header,
@@ -144,7 +135,7 @@ impl Secs1Message {
         self.valid_blocks
     }
 
-    /// Session-ID equals Device-ID for SECS-I (`AbstractSecs1Message.SessionId`).
+    /// SECS-I 的 Session-ID 等于 Device-ID。 / Session-ID equals Device-ID for SECS-I.
     pub fn session_id(&self) -> i32 {
         self.device_id
     }
@@ -180,13 +171,9 @@ impl crate::SecsMessage for Secs1Message {
     }
 }
 
+/// 组装一块：length | 10 字节头 | body | 2 字节 checksum。
 /// Assemble one block: length | 10-byte hdr | body | 2-byte checksum.
-fn build_block(
-    header: &[u8; HEADER_SIZE],
-    body: &[u8],
-    ebit: bool,
-    block_number: i32,
-) -> Secs1MessageBlock {
+fn build_block(header: &[u8; HEADER_SIZE], body: &[u8], ebit: bool, block_number: i32) -> Secs1MessageBlock {
     let len = HEADER_SIZE + body.len();
     let mut bs = vec![0u8; len + 3];
     bs[0] = len as u8;
@@ -223,7 +210,7 @@ fn build_block(
     Secs1MessageBlock::of(bs)
 }
 
-/// Validate block sequence (subset of C# IsValidBlocks used by BuildFromBlocks).
+/// 校验块序列。 / Validate block sequence.
 fn is_valid_blocks(blocks: &[Secs1MessageBlock]) -> bool {
     if blocks.is_empty() {
         return false;
@@ -254,11 +241,7 @@ fn is_valid_blocks(blocks: &[Secs1MessageBlock]) -> bool {
         if !buf.is_next_block(block) && buf.block_number() != block.block_number() {
             return false;
         }
-        if ref_bytes[1] != bs[1]
-            || ref_bytes[2] != bs[2]
-            || ref_bytes[3] != bs[3]
-            || ref_bytes[4] != bs[4]
-        {
+        if ref_bytes[1] != bs[1] || ref_bytes[2] != bs[2] || ref_bytes[3] != bs[3] || ref_bytes[4] != bs[4] {
             return false;
         }
         if block.ebit() {
@@ -278,7 +261,8 @@ mod tests {
     use crate::secs2::Secs2;
 
     fn header() -> [u8; 10] {
-        // device=0x0005, byte[2]=0x81 (wbit+stream1), func=1, sys=AA BB CC DD
+        // device=0x0005，byte[2]=0x81（W-bit+stream 1），func=1，sys=AA BB CC DD
+        // device=0x0005, byte[2]=0x81 (W-bit+stream 1), func=1, sys=AA BB CC DD
         [0x00, 0x05, 0x81, 0x01, 0x00, 0x00, 0xAA, 0xBB, 0xCC, 0xDD]
     }
 
@@ -293,8 +277,7 @@ mod tests {
 
     #[test]
     fn secs1_implements_secs_message() {
-        // AbstractSecs1Message.SessionId() => DeviceId()
-        use crate::SecsMessage as _;
+        // Session-ID 等于 Device-ID。 / Session-ID equals Device-ID.
         let m = Secs1Message::build_data_message(&header(), Secs2::ascii("HI").unwrap()).unwrap();
         assert_eq!(m.session_id(), 5);
         assert_eq!(m.session_id(), m.device_id());
@@ -307,8 +290,7 @@ mod tests {
 
     #[test]
     fn secs1_single_block() {
-        let m =
-            Secs1Message::build_data_message(&header(), Secs2::ascii("HELLO").unwrap()).unwrap();
+        let m = Secs1Message::build_data_message(&header(), Secs2::ascii("HELLO").unwrap()).unwrap();
         let blocks = m.to_blocks();
         assert_eq!(blocks.len(), 1);
         let b0 = &blocks[0];
@@ -336,11 +318,7 @@ mod tests {
 
     #[test]
     fn secs1_roundtrip_from_blocks() {
-        let body = Secs2::list([
-            Secs2::ascii("ABC").unwrap(),
-            Secs2::int4([7, 8, 9]).unwrap(),
-        ])
-        .unwrap();
+        let body = Secs2::list([Secs2::ascii("ABC").unwrap(), Secs2::int4([7, 8, 9]).unwrap()]).unwrap();
         let m = Secs1Message::build_data_message(&header(), body).unwrap();
         let m2 = Secs1Message::build_from_blocks(m.to_blocks()).unwrap();
         assert_eq!(m2.get_stream(), 1);

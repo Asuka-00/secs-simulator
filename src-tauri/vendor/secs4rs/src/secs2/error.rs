@@ -1,19 +1,21 @@
-//! SECS-II error kinds (distinguishable failure reasons from Secs4Net).
+//! SECS-II 错误种类（可区分的失败原因）。
+//! SECS-II error kinds (distinguishable failure reasons).
 
 use std::fmt;
 
-/// SECS-II error (covers Secs2*Exception family at the call-site level).
+/// SECS-II 错误。
+/// SECS-II error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
-    /// Wrong item type for the requested accessor.
+    /// 访问器请求的项类型不匹配 / Wrong item type for the requested accessor.
     IllegalDataFormat(&'static str),
-    /// Index path / element out of range.
+    /// 下标路径或元素越界 / Index path or element out of range.
     IndexOutOfBounds,
-    /// Body / element count exceeds 3-byte length field.
+    /// 体或元素个数超出 3 字节长度域 / Body or element count exceeds 3-byte length field.
     LengthByteOutOfRange,
-    /// Parse ran out of bytes or trailing garbage.
+    /// 解析字节不足或有尾随垃圾 / Parse ran out of bytes or trailing garbage.
     BytesParse(&'static str),
-    /// Format code not recognized.
+    /// 无法识别的格式码 / Format code not recognized.
     UnsupportedDataFormat,
 }
 

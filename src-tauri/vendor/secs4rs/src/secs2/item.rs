@@ -1,7 +1,7 @@
+//! SECS-II 数据项类型码（线格式高位）。
 //! SECS-II data item type codes (wire format high bits).
-//!
-//! Source: `Secs4Net.Secs2.Secs2Item`.
 
+/// SECS-II 项类型：code 为线格式高位（低 2 位 = 长度字节数）。
 /// SECS-II item type: code is the wire format high bits (low 2 bits = length-byte count).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Secs2Item {
@@ -25,7 +25,7 @@ pub enum Secs2Item {
 }
 
 impl Secs2Item {
-    /// Wire format code (without length-byte count bits).
+    /// 线格式码（不含长度字节计数字位） / Wire format code (without length-byte count bits).
     pub const fn code(self) -> u8 {
         match self {
             Self::Undefined => 0xFF,
@@ -48,6 +48,7 @@ impl Secs2Item {
         }
     }
 
+    /// 数值/数组体的元素宽度（字节）；list/undefined → -1。
     /// Element width in bytes for numeric/array body; list/undefined → -1.
     pub const fn size(self) -> i32 {
         match self {
@@ -59,7 +60,7 @@ impl Secs2Item {
         }
     }
 
-    /// SML-style symbol.
+    /// SML 风格符号 / SML-style symbol.
     pub const fn symbol(self) -> &'static str {
         match self {
             Self::Undefined => "UNDEFINED",
@@ -82,7 +83,8 @@ impl Secs2Item {
         }
     }
 
-    /// Lookup by format byte (masks off low 2 length bits). `Secs2Item.Get(byte)`.
+    /// 按格式字节查找（掩掉低 2 位长度位）。
+    /// Lookup by format byte (masks off low 2 length bits).
     pub fn from_code(item_code: u8) -> Self {
         let b = item_code & 0xFC;
         match b {
@@ -106,7 +108,7 @@ impl Secs2Item {
         }
     }
 
-    /// Lookup by SML symbol (case-insensitive).
+    /// 按 SML 符号查找（不区分大小写） / Lookup by SML symbol (case-insensitive).
     pub fn from_symbol(symbol: &str) -> Self {
         for item in Self::all() {
             if item.symbol().eq_ignore_ascii_case(symbol) {

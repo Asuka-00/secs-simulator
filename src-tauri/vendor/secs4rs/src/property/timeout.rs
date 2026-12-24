@@ -1,13 +1,11 @@
-//! Timeout magnitude + unit, with float-seconds → milliseconds parity.
-//!
-//! Source: `Secs4Net.Local.Property.TimeoutAndUnit` /
-//! `AbstractTimeoutProperty` / `Secs4Net.Jdk.TimeUnit`.
+//! 超时幅度 + 单位，float 秒转为毫秒。
+//! Timeout magnitude + unit, with float-seconds → milliseconds.
 
 use std::time::Duration;
 
 use super::cell::Property;
 
-/// Time unit enum (names mirror Java `TimeUnit` for traceability).
+/// 时间单位 / Time unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TimeUnit {
     Nanoseconds,
@@ -20,13 +18,15 @@ pub enum TimeUnit {
 }
 
 impl TimeUnit {
-    /// Convert `duration` in `self` to milliseconds (Java `TimeUnit.toMillis`).
-    /// Saturates on overflow like the JDK/C# shim.
+    /// 将 `duration`（以 `self` 为单位）转为毫秒；溢出饱和。
+    /// Convert `duration` in `self` to milliseconds; saturates on overflow.
     pub fn to_millis(self, duration: i64) -> i64 {
         cvt(duration, SCALE_MS, scale_of(self))
     }
 
+    /// 将 `duration`（以 `self` 为单位）转为 [`Duration`]。
     /// Convert `duration` in `self` to a [`Duration`] for `std` waits.
+    /// 负值或零 → 零时长（调用方视为不等待）。
     /// Negative or zero → zero-length duration (caller treats as no-wait).
     pub fn to_std_duration(self, duration: i64) -> Duration {
         if duration <= 0 {
@@ -61,7 +61,8 @@ fn scale_of(u: TimeUnit) -> i64 {
     }
 }
 
-/// Java `TimeUnit.cvt` with long saturation.
+/// 按目标/源刻度换算，i64 溢出饱和。
+/// Convert with i64 saturation.
 fn cvt(d: i64, dst: i64, src: i64) -> i64 {
     if src == dst {
         return d;
@@ -80,9 +81,8 @@ fn cvt(d: i64, dst: i64, src: i64) -> i64 {
     d * m
 }
 
+/// 超时幅度 + 单位。
 /// Pair of timeout magnitude + unit.
-///
-/// Source: `TimeoutAndUnit`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TimeoutAndUnit {
     timeout: i64,
@@ -90,6 +90,7 @@ pub struct TimeoutAndUnit {
 }
 
 impl TimeoutAndUnit {
+    /// 由幅度 + 单位构造。`timeout` 必须 `>= 0`。
     /// Build from magnitude + unit. `timeout` must be `>= 0`.
     pub fn of(timeout: i64, unit: TimeUnit) -> Result<Self, TimeoutValueError> {
         if timeout < 0 {
@@ -98,7 +99,7 @@ impl TimeoutAndUnit {
         Ok(Self { timeout, unit })
     }
 
-    /// Seconds (int) → SECONDS unit.
+    /// 整秒（i32）→ Seconds 单位 / Integer seconds (i32) → Seconds unit.
     pub fn of_seconds_i32(seconds: i32) -> Self {
         Self {
             timeout: i64::from(seconds),
@@ -106,7 +107,7 @@ impl TimeoutAndUnit {
         }
     }
 
-    /// Seconds (long) → SECONDS unit.
+    /// 整秒（i64）→ Seconds 单位 / Integer seconds (i64) → Seconds unit.
     pub fn of_seconds_i64(seconds: i64) -> Self {
         Self {
             timeout: seconds,
@@ -114,10 +115,8 @@ impl TimeoutAndUnit {
         }
     }
 
-    /// Float seconds → **milliseconds** magnitude.
-    ///
-    /// Parity: `(long)(seconds * 1000.0F)` + `TimeUnit.MILLISECONDS`
-    /// (Secs4Net `TimeoutAndUnit.Of(float)`).
+    /// Float 秒 → **毫秒** 幅度：`(seconds * 1000.0) as i64`。
+    /// Float seconds → **milliseconds** magnitude: `(seconds * 1000.0) as i64`.
     pub fn of_seconds_f32(seconds: f32) -> Self {
         Self {
             timeout: (seconds * 1000.0_f32) as i64,
@@ -125,9 +124,8 @@ impl TimeoutAndUnit {
         }
     }
 
-    /// Double seconds → **microseconds** magnitude.
-    ///
-    /// Parity: `(long)(seconds * 1_000_000.0D)` + `TimeUnit.MICROSECONDS`.
+    /// Double 秒 → **微秒** 幅度：`(seconds * 1_000_000.0) as i64`。
+    /// Double seconds → **microseconds** magnitude: `(seconds * 1_000_000.0) as i64`.
     pub fn of_seconds_f64(seconds: f64) -> Self {
         Self {
             timeout: (seconds * 1_000_000.0_f64) as i64,
@@ -143,18 +141,19 @@ impl TimeoutAndUnit {
         self.unit
     }
 
-    /// Converted milliseconds (`TimeoutAndUnit.MilliSeconds`).
+    /// 换算后的毫秒数 / Converted milliseconds.
     pub fn milli_seconds(self) -> i64 {
         self.unit.to_millis(self.timeout)
     }
 
-    /// `std::time::Duration` for waits.
+    /// 供等待使用的 `std::time::Duration` / `std::time::Duration` for waits.
     pub fn as_duration(self) -> Duration {
         self.unit.to_std_duration(self.timeout)
     }
 }
 
-/// Negative timeout rejected (Java `IllegalArgumentException`).
+/// 拒绝负超时。
+/// Negative timeout rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TimeoutValueError;
 
@@ -166,10 +165,12 @@ impl std::fmt::Display for TimeoutValueError {
 
 impl std::error::Error for TimeoutValueError {}
 
-/// Mutable timeout property (`TimeoutProperty`).
+/// 可变超时属性。
+/// Mutable timeout property.
 ///
-/// Stores [`TimeoutAndUnit`]; `set_seconds_f32` mirrors float-seconds config path
-/// used by `SecsTimeout.T3(float)` etc.
+/// 存储 [`TimeoutAndUnit`]；`set_seconds_f32` 对应 float 秒配置路径（如 T3）。
+/// Stores [`TimeoutAndUnit`]; `set_seconds_f32` mirrors the float-seconds config path
+/// used by T3 etc.
 #[derive(Clone)]
 pub struct TimeoutProperty {
     inner: Property<TimeoutAndUnit>,
@@ -182,7 +183,7 @@ impl TimeoutProperty {
         }
     }
 
-    /// Default 0 ms (safe zero timeout).
+    /// 默认 0 ms（安全的零超时） / Default 0 ms (safe zero timeout).
     pub fn new_zero() -> Self {
         Self::new(TimeoutAndUnit {
             timeout: 0,
@@ -206,7 +207,7 @@ impl TimeoutProperty {
         self.inner.set(TimeoutAndUnit::of_seconds_i64(seconds));
     }
 
-    /// Float seconds → internal ms (parity with `AbstractTimeoutProperty.Set(float)`).
+    /// Float 秒 → 内部毫秒 / Float seconds → internal milliseconds.
     pub fn set_seconds_f32(&self, seconds: f32) {
         self.inner.set(TimeoutAndUnit::of_seconds_f32(seconds));
     }
@@ -231,7 +232,7 @@ mod tests {
 
     #[test]
     fn float_seconds_to_millis_parity() {
-        // Secs4Net.Tests: T3(45F) → MilliSeconds = 45000
+        // T3(45.0) → 45000 毫秒 / T3(45.0) → 45000 milliseconds
         let t = TimeoutAndUnit::of_seconds_f32(45.0);
         assert_eq!(t.unit(), TimeUnit::Milliseconds);
         assert_eq!(t.timeout(), 45_000);
@@ -240,7 +241,7 @@ mod tests {
 
     #[test]
     fn float_fractional_truncates_toward_zero() {
-        // (long)(0.0015F * 1000.0F) — float mul then cast
+        // `(0.0015_f32 * 1000.0) as i64`：先乘再向零截断 / float mul then cast toward zero
         let t = TimeoutAndUnit::of_seconds_f32(0.0015);
         assert_eq!(t.milli_seconds(), (0.0015_f32 * 1000.0_f32) as i64);
     }

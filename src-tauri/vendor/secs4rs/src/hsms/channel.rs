@@ -1,7 +1,8 @@
+//! 阻塞式 HSMS TCP 帧 I/O（收发一条完整报文）。
 //! Blocking HSMS TCP frame I/O (send/receive one complete message).
 //!
-//! Source behavior: `AbstractHsmsAsynchronousSocketChannelFacade` write loop +
-//! receive length/header/body assembly — idiomatic blocking `Read`/`Write`.
+//! 写循环 + 接收长度/头/体组装 — 惯用阻塞 `Read` / `Write`。
+//! Write loop + receive length/header/body assembly — idiomatic blocking `Read`/`Write`.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -11,16 +12,17 @@ use super::error::{io_timeout_as_t8, Error, Result};
 use super::message::HsmsMessage;
 use super::wire::{decode_frame, encode_frame};
 
-/// Write one complete HSMS frame (handles partial writes).
+/// 写入一完整 HSMS 帧（处理部分写）/ Write one complete HSMS frame (handles partial writes).
 pub fn write_frame<W: Write>(w: &mut W, msg: &HsmsMessage) -> Result<()> {
     let bytes = encode_frame(msg)?;
     w.write_all(&bytes)?;
-    w.flush()?;
     Ok(())
 }
 
+/// 读取一完整 HSMS 帧（处理部分读）。
 /// Read one complete HSMS frame (handles partial reads).
 ///
+/// 读过程中对端关闭 → `Error::DetectTerminate`。
 /// On peer close during read → `Error::DetectTerminate`.
 pub fn read_frame<R: Read>(r: &mut R) -> Result<HsmsMessage> {
     let mut len_buf = [0u8; 4];
@@ -29,30 +31,35 @@ pub fn read_frame<R: Read>(r: &mut R) -> Result<HsmsMessage> {
     if msg_len < 10 {
         return Err(Error::LengthBytesLowerThanTen);
     }
-    let mut rest = vec![0u8; msg_len];
-    read_exact(r, &mut rest)?;
     let mut frame = Vec::with_capacity(4 + msg_len);
-    frame.extend_from_slice(&len_buf);
-    frame.extend_from_slice(&rest);
+    read_frame_body(r, len_buf, msg_len, &mut frame)?;
     decode_frame(&frame).map(|(m, _)| m)
 }
 
+/// 在线会话按 SEMI T8 语义读帧。
 /// Live-session frame read with correct SEMI T8 semantics.
 ///
+/// - **报文之间**（等待第一个长度字节）：无空闲超时 —
+///   安静的 Selected 链路须无限保持（用 Linktest 保活）。
 /// - **Between messages** (waiting for first length byte): no idle timeout —
 ///   a quiet Selected link must stay up indefinitely (use Linktest for keepalive).
+/// - **帧内**（读到长度首字节之后）：后续每次读受 `t8` 约束
+///   （网间字符 / 不完整帧）。超时 → `TimeoutT8`。
 /// - **Within a frame** (after the first byte of length): each further read is
 ///   bounded by `t8` (inter-character / incomplete-frame). Timeout → `TimeoutT8`.
 ///
+/// 若把套接字 `read_timeout=T8` 套在整段接收循环上，空闲链路会在 T8 后断开，
+/// 再触发 Active T5 重试 / Passive 重绑 — 误报抖动。
 /// Previously applying socket `read_timeout=T8` to the whole receive loop made
 /// idle links drop after T8 and then Active T5-retry / Passive rebind — false churn.
 pub fn read_frame_t8(stream: &mut TcpStream, t8: Duration) -> Result<HsmsMessage> {
-    // Phase 1: block until first length byte (or peer close / local shutdown).
-    set_read_timeout(stream, None)?;
+    // 阻塞至第一个长度字节（或对端关闭 / 本端 shutdown）。
+    // Block until first length byte (or peer close / local shutdown).
     let mut len_buf = [0u8; 4];
     read_exact_one_byte(stream, &mut len_buf[0])?;
 
-    // Phase 2: remainder of frame under T8.
+    // 帧剩余部分受 T8 约束。
+    // Remainder of frame under T8.
     set_read_timeout(stream, Some(t8))?;
     let assembled = (|| -> Result<HsmsMessage> {
         read_exact(stream, &mut len_buf[1..4])?;
@@ -60,17 +67,43 @@ pub fn read_frame_t8(stream: &mut TcpStream, t8: Duration) -> Result<HsmsMessage
         if msg_len < 10 {
             return Err(Error::LengthBytesLowerThanTen);
         }
-        let mut rest = vec![0u8; msg_len];
-        read_exact(stream, &mut rest)?;
         let mut frame = Vec::with_capacity(4 + msg_len);
-        frame.extend_from_slice(&len_buf);
-        frame.extend_from_slice(&rest);
+        read_frame_body(stream, len_buf, msg_len, &mut frame)?;
         decode_frame(&frame).map(|(m, _)| m)
     })();
 
+    // 为下次空闲等待清除超时（尽力而为）。
     // Clear timeout for next idle wait (best-effort).
     let _ = set_read_timeout(stream, None);
     assembled.map_err(io_timeout_as_t8)
+}
+
+pub(crate) fn read_frame_t8_reusing(
+    stream: &mut TcpStream,
+    t8: Duration,
+    frame: &mut Vec<u8>,
+) -> Result<HsmsMessage> {
+    let mut len_buf = [0u8; 4];
+    read_exact_one_byte(stream, &mut len_buf[0])?;
+    set_read_timeout(stream, Some(t8))?;
+    let assembled = (|| -> Result<HsmsMessage> {
+        read_exact(stream, &mut len_buf[1..4])?;
+        let msg_len = u32::from_be_bytes(len_buf) as usize;
+        if msg_len < 10 {
+            return Err(Error::LengthBytesLowerThanTen);
+        }
+        read_frame_body(stream, len_buf, msg_len, frame)?;
+        decode_frame(frame).map(|(m, _)| m)
+    })();
+    let _ = set_read_timeout(stream, None);
+    assembled.map_err(io_timeout_as_t8)
+}
+
+fn read_frame_body<R: Read>(reader: &mut R, len_buf: [u8; 4], msg_len: usize, frame: &mut Vec<u8>) -> Result<()> {
+    frame.clear();
+    frame.resize(4 + msg_len, 0);
+    frame[..4].copy_from_slice(&len_buf);
+    read_exact(reader, &mut frame[4..])
 }
 
 fn read_exact_one_byte(r: &mut impl Read, byte: &mut u8) -> Result<()> {
@@ -102,19 +135,20 @@ fn read_exact<R: Read>(r: &mut R, buf: &mut [u8]) -> Result<()> {
     Ok(())
 }
 
+/// 在 `TcpStream` 上设置读超时（T8 风格字节间 / 读截止）。
 /// Apply read timeout on a `TcpStream` (T8-style inter-byte/read deadline).
 pub fn set_read_timeout(stream: &TcpStream, timeout: Option<Duration>) -> Result<()> {
     stream.set_read_timeout(timeout)?;
     Ok(())
 }
 
-/// Apply write timeout.
+/// 设置写超时 / Apply write timeout.
 pub fn set_write_timeout(stream: &TcpStream, timeout: Option<Duration>) -> Result<()> {
     stream.set_write_timeout(timeout)?;
     Ok(())
 }
 
-/// Thin helper bundling a connected stream for frame I/O.
+/// 将已连接流打包为帧 I/O 的薄封装 / Thin helper bundling a connected stream for frame I/O.
 pub struct HsmsTcpChannel {
     stream: TcpStream,
 }
@@ -149,14 +183,14 @@ mod tests {
     use crate::hsms::status::SelectStatus;
     use crate::secs2::Secs2;
     use std::net::{TcpListener, TcpStream};
-    use std::thread;
 
     fn loopback_pair() -> (TcpStream, TcpStream) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
-        let client = thread::spawn(move || TcpStream::connect(addr).unwrap());
+        // The backlog completes the handshake before accept, so no helper thread (whose failed
+        // connect would leave accept blocked forever) is needed.
+        let client = TcpStream::connect(addr).unwrap();
         let (server, _) = listener.accept().unwrap();
-        let client = client.join().unwrap();
         (server, client)
     }
 
@@ -164,7 +198,7 @@ mod tests {
     fn loopback_select_req_rsp() {
         let (mut server, mut client) = loopback_pair();
 
-        // Client sends SELECT_REQ
+        // 客户端发送 SELECT_REQ / Client sends SELECT_REQ
         let req_h = [0xFF, 0xFF, 0x00, 0x00, 0x00, 0x01, 0xAA, 0xBB, 0xCC, 0xDD];
         let req = HsmsMessage::of(&req_h).unwrap();
         write_frame(&mut client, &req).unwrap();
@@ -184,9 +218,7 @@ mod tests {
     #[test]
     fn loopback_data_message_body() {
         let (mut a, mut b) = loopback_pair();
-        let header = [
-            0x00, 0x0A, 0x81, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05,
-        ];
+        let header = [0x00, 0x0A, 0x81, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05];
         let body = Secs2::ascii("HELLO").unwrap();
         let msg = HsmsMessage::of_with_body(&header, body).unwrap();
         write_frame(&mut a, &msg).unwrap();

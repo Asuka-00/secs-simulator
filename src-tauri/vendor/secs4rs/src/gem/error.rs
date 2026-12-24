@@ -1,16 +1,17 @@
+//! GEM SxFy 发送/应答路径错误。
 //! GEM SxFy send/reply path errors.
 
 use crate::hsms::Error as HsmsError;
 use crate::hsms::HsmsMessage;
 use crate::secs2;
-use crate::SecsMessage;
 
+/// GEM 报文路径错误（解析 / 意外应答 / HSMS）。
 /// GEM message path errors (parse / unexpected reply / HSMS).
 #[derive(Debug, Clone, PartialEq)]
 pub enum GemError {
     Hsms(HsmsError),
     Secs2(secs2::Error),
-    /// Reply missing or not the expected SxFy.
+    /// 应答缺失或不是期望的 SxFy。 / Reply missing or not the expected SxFy.
     UnexpectedReply {
         expected_stream: i32,
         expected_function: i32,
@@ -52,12 +53,8 @@ impl From<secs2::Error> for GemError {
     }
 }
 
-/// Require reply with exact stream/function.
-pub(crate) fn expect_reply(
-    reply: Option<HsmsMessage>,
-    stream: i32,
-    function: i32,
-) -> Result<HsmsMessage, GemError> {
+/// 要求应答具有精确的 stream/function。 / Require reply with exact stream/function.
+pub(crate) fn expect_reply(reply: Option<HsmsMessage>, stream: i32, function: i32) -> Result<HsmsMessage, GemError> {
     match reply {
         Some(m) if m.get_stream() == stream && m.get_function() == function => Ok(m),
         Some(m) => Err(GemError::UnexpectedReply {

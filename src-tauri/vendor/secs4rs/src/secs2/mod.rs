@@ -1,5 +1,8 @@
-//! SECS-II data items: idiomatic `enum Secs2` with wire parity against Secs4Net.
+//! SECS-II 数据项：惯用 `enum Secs2`，线格式与协议一致。
+//! SECS-II data items: idiomatic `enum Secs2` with matching wire layout.
 //!
+//! 硬约束：format|len|data 布局、TRUE=`0xFF`、Empty 的 size=`-1`、
+//! 多字节数大端、`get_bytes_list` 分块边界。
 //! Hard constraints: format|len|data layout, TRUE=`0xFF`, Empty size=`-1`,
 //! big-endian multi-byte numbers, `get_bytes_list` chunk boundaries.
 
@@ -13,12 +16,12 @@ const MAX_BODY: usize = 0x00FF_FFFF;
 const BYTE_TRUE: u8 = 0xFF;
 const BYTE_FALSE: u8 = 0x00;
 
+/// SECS-II 值树。
 /// SECS-II value tree.
-///
-/// Maps the Secs4Net multi-class hierarchy onto a single closed enum.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Secs2 {
-    /// Raw/empty payload (`Secs2RawBytes` / `Empty()`). `size() == -1`.
+    /// 原始/空载荷。`size() == -1`。
+    /// Raw/empty payload. `size() == -1`.
     Empty,
     List(Vec<Secs2>),
     Ascii(String),
@@ -34,13 +37,13 @@ pub enum Secs2 {
     Uint8(Vec<u64>),
     Float4(Vec<f32>),
     Float8(Vec<f64>),
-    /// Parsed JIS8 body (opaque bytes for now).
+    /// 已解析的 JIS8 体（暂为不透明字节） / Parsed JIS8 body (opaque bytes for now).
     Jis8(Vec<u8>),
-    /// Parsed UNICODE body (opaque UTF-16BE bytes).
+    /// 已解析的 UNICODE 体（不透明 UTF-16BE 字节） / Parsed UNICODE body (opaque UTF-16BE bytes).
     Unicode(Vec<u8>),
 }
 
-// ─── constructors (Secs2 static factories) ───────────────────────────────────
+// ─── 构造函数 / constructors ───────────────────────────────────
 
 impl Secs2 {
     pub fn empty() -> Self {
@@ -64,6 +67,7 @@ impl Secs2 {
         if s.len() > MAX_BODY {
             return Err(Error::LengthByteOutOfRange);
         }
+        // SECS-II ASCII：7-bit；按字符串字符的 Latin-1/ASCII 字节编码。
         // SECS-II ASCII: 7-bit; encode as Latin-1/ASCII bytes of the string chars.
         Ok(Self::Ascii(s))
     }
@@ -157,14 +161,15 @@ fn check_num_len(count: usize, elem: usize) -> Result<()> {
     if elem == 0 {
         return Ok(());
     }
-    // Secs2BigInteger: count >= (0x01000000 / size)
+    // 元素个数达到或超过 `0x01000000 / size` 则超长。
+    // Element count >= `0x01000000 / size` is out of range.
     if count >= (0x0100_0000 / elem) {
         return Err(Error::LengthByteOutOfRange);
     }
     Ok(())
 }
 
-// ─── accessors ───────────────────────────────────────────────────────────────
+// ─── 访问器 / accessors ───────────────────────────────────────────────────────────────
 
 impl Secs2 {
     pub fn secs2_item(&self) -> Secs2Item {
@@ -189,7 +194,8 @@ impl Secs2 {
         }
     }
 
-    /// Element count. **Empty raw → -1** (Java/C# parity).
+    /// 元素个数。**空原始项 → -1**。
+    /// Element count. **Empty raw → -1**.
     pub fn size(&self) -> i32 {
         match self {
             Self::Empty => -1,
@@ -215,7 +221,7 @@ impl Secs2 {
         matches!(self, Self::Empty)
     }
 
-    /// Navigate by full index path to a nested item.
+    /// 按完整下标路径导航到嵌套项 / Navigate by full index path to a nested item.
     pub fn get_item(&self, indices: &[usize]) -> Result<&Secs2> {
         if indices.is_empty() {
             return Ok(self);
@@ -250,10 +256,7 @@ impl Secs2 {
         match self {
             Self::Binary(v) => v.get(index).copied().ok_or(Error::IndexOutOfBounds),
             Self::Uint1(v) => v.get(index).copied().ok_or(Error::IndexOutOfBounds),
-            Self::Int1(v) => v
-                .get(index)
-                .map(|x| *x as u8)
-                .ok_or(Error::IndexOutOfBounds),
+            Self::Int1(v) => v.get(index).map(|x| *x as u8).ok_or(Error::IndexOutOfBounds),
             _ => Err(Error::IllegalDataFormat("Not Secs2Byte")),
         }
     }
@@ -277,39 +280,15 @@ impl Secs2 {
 
     fn get_long(&self, index: usize) -> Result<i64> {
         match self {
-            Self::Int1(v) => v
-                .get(index)
-                .map(|x| i64::from(*x))
-                .ok_or(Error::IndexOutOfBounds),
-            Self::Int2(v) => v
-                .get(index)
-                .map(|x| i64::from(*x))
-                .ok_or(Error::IndexOutOfBounds),
-            Self::Int4(v) => v
-                .get(index)
-                .map(|x| i64::from(*x))
-                .ok_or(Error::IndexOutOfBounds),
+            Self::Int1(v) => v.get(index).map(|x| i64::from(*x)).ok_or(Error::IndexOutOfBounds),
+            Self::Int2(v) => v.get(index).map(|x| i64::from(*x)).ok_or(Error::IndexOutOfBounds),
+            Self::Int4(v) => v.get(index).map(|x| i64::from(*x)).ok_or(Error::IndexOutOfBounds),
             Self::Int8(v) => v.get(index).copied().ok_or(Error::IndexOutOfBounds),
-            Self::Uint1(v) => v
-                .get(index)
-                .map(|x| i64::from(*x))
-                .ok_or(Error::IndexOutOfBounds),
-            Self::Uint2(v) => v
-                .get(index)
-                .map(|x| i64::from(*x))
-                .ok_or(Error::IndexOutOfBounds),
-            Self::Uint4(v) => v
-                .get(index)
-                .map(|x| i64::from(*x))
-                .ok_or(Error::IndexOutOfBounds),
-            Self::Uint8(v) => v
-                .get(index)
-                .map(|x| *x as i64)
-                .ok_or(Error::IndexOutOfBounds),
-            Self::Binary(v) => v
-                .get(index)
-                .map(|x| i64::from(*x as i8))
-                .ok_or(Error::IndexOutOfBounds),
+            Self::Uint1(v) => v.get(index).map(|x| i64::from(*x)).ok_or(Error::IndexOutOfBounds),
+            Self::Uint2(v) => v.get(index).map(|x| i64::from(*x)).ok_or(Error::IndexOutOfBounds),
+            Self::Uint4(v) => v.get(index).map(|x| i64::from(*x)).ok_or(Error::IndexOutOfBounds),
+            Self::Uint8(v) => v.get(index).map(|x| *x as i64).ok_or(Error::IndexOutOfBounds),
+            Self::Binary(v) => v.get(index).map(|x| i64::from(*x as i8)).ok_or(Error::IndexOutOfBounds),
             _ => Err(Error::IllegalDataFormat("Not Secs2Number")),
         }
     }
@@ -318,10 +297,7 @@ impl Secs2 {
         let (path, last) = split_last(indices)?;
         match self.get_item(path)? {
             Self::Float4(v) => v.get(*last).copied().ok_or(Error::IndexOutOfBounds),
-            Self::Float8(v) => v
-                .get(*last)
-                .map(|x| *x as f32)
-                .ok_or(Error::IndexOutOfBounds),
+            Self::Float8(v) => v.get(*last).map(|x| *x as f32).ok_or(Error::IndexOutOfBounds),
             other => Ok(other.get_long(*last)? as f32),
         }
     }
@@ -330,25 +306,24 @@ impl Secs2 {
         let (path, last) = split_last(indices)?;
         match self.get_item(path)? {
             Self::Float8(v) => v.get(*last).copied().ok_or(Error::IndexOutOfBounds),
-            Self::Float4(v) => v
-                .get(*last)
-                .map(|x| f64::from(*x))
-                .ok_or(Error::IndexOutOfBounds),
+            Self::Float4(v) => v.get(*last).map(|x| f64::from(*x)).ok_or(Error::IndexOutOfBounds),
             other => Ok(other.get_long(*last)? as f64),
         }
     }
 }
 
 fn split_last(indices: &[usize]) -> Result<(&[usize], &usize)> {
+    // slice::split_last → (last, rest)；这里需要 (path, last_index)。
     // slice::split_last → (last, rest); we need (path, last_index).
     let (last, path) = indices.split_last().ok_or(Error::IndexOutOfBounds)?;
     Ok((path, last))
 }
 
-// ─── encode ──────────────────────────────────────────────────────────────────
+// ─── 编码 / encode ──────────────────────────────────────────────────────────────────
 
 impl Secs2 {
-    /// Encode into chunks of at most `max_bytes_size` (Secs4Net `GetBytesList`).
+    /// 按至多 `max_bytes_size` 分块编码。
+    /// Encode into chunks of at most `max_bytes_size`.
     pub fn get_bytes_list(&self, max_bytes_size: usize) -> Vec<Vec<u8>> {
         if matches!(self, Self::Empty) {
             return vec![Vec::new()];
@@ -358,12 +333,88 @@ impl Secs2 {
         b.finish()
     }
 
-    /// Flatten all chunks into one buffer (test helper; not a Secs4Net API).
+    pub(crate) fn encoded_len(&self) -> usize {
+        match self {
+            Self::Empty => 0,
+            Self::List(items) => {
+                item_header_len(items.len()) + items.iter().map(Self::encoded_len).sum::<usize>()
+            }
+            Self::Ascii(v) => item_header_len(v.len()) + v.len(),
+            Self::Binary(v) => item_header_len(v.len()) + v.len(),
+            Self::Boolean(v) => item_header_len(v.len()) + v.len(),
+            Self::Int1(v) => item_header_len(v.len()) + v.len(),
+            Self::Int2(v) => item_header_len(v.len() * 2) + v.len() * 2,
+            Self::Int4(v) => item_header_len(v.len() * 4) + v.len() * 4,
+            Self::Int8(v) => item_header_len(v.len() * 8) + v.len() * 8,
+            Self::Uint1(v) => item_header_len(v.len()) + v.len(),
+            Self::Uint2(v) => item_header_len(v.len() * 2) + v.len() * 2,
+            Self::Uint4(v) => item_header_len(v.len() * 4) + v.len() * 4,
+            Self::Uint8(v) => item_header_len(v.len() * 8) + v.len() * 8,
+            Self::Float4(v) => item_header_len(v.len() * 4) + v.len() * 4,
+            Self::Float8(v) => item_header_len(v.len() * 8) + v.len() * 8,
+            Self::Jis8(v) | Self::Unicode(v) => item_header_len(v.len()) + v.len(),
+        }
+    }
+
+    pub(crate) fn encode_into(&self, out: &mut Vec<u8>) {
+        match self {
+            Self::Empty => {}
+            Self::List(items) => {
+                put_header_vec(out, Secs2Item::List, items.len());
+                for child in items {
+                    child.encode_into(out);
+                }
+            }
+            Self::Ascii(v) => {
+                put_header_vec(out, Secs2Item::Ascii, v.len());
+                out.extend_from_slice(v.as_bytes());
+            }
+            Self::Binary(v) => {
+                put_header_vec(out, Secs2Item::Binary, v.len());
+                out.extend_from_slice(v);
+            }
+            Self::Boolean(v) => {
+                put_header_vec(out, Secs2Item::Boolean, v.len());
+                out.reserve(v.len());
+                for &value in v {
+                    out.push(if value { BYTE_TRUE } else { BYTE_FALSE });
+                }
+            }
+            Self::Int1(v) => {
+                put_header_vec(out, Secs2Item::Int1, v.len());
+                out.reserve(v.len());
+                for &value in v {
+                    out.push(value as u8);
+                }
+            }
+            Self::Int2(v) => encode_numbers(out, Secs2Item::Int2, v, |value| value.to_be_bytes()),
+            Self::Int4(v) => encode_numbers(out, Secs2Item::Int4, v, |value| value.to_be_bytes()),
+            Self::Int8(v) => encode_numbers(out, Secs2Item::Int8, v, |value| value.to_be_bytes()),
+            Self::Uint1(v) => {
+                put_header_vec(out, Secs2Item::Uint1, v.len());
+                out.extend_from_slice(v);
+            }
+            Self::Uint2(v) => encode_numbers(out, Secs2Item::Uint2, v, |value| value.to_be_bytes()),
+            Self::Uint4(v) => encode_numbers(out, Secs2Item::Uint4, v, |value| value.to_be_bytes()),
+            Self::Uint8(v) => encode_numbers(out, Secs2Item::Uint8, v, |value| value.to_be_bytes()),
+            Self::Float4(v) => encode_numbers(out, Secs2Item::Float4, v, |value| value.to_bits().to_be_bytes()),
+            Self::Float8(v) => encode_numbers(out, Secs2Item::Float8, v, |value| value.to_bits().to_be_bytes()),
+            Self::Jis8(v) | Self::Unicode(v) => {
+                put_header_vec(out, self.secs2_item(), v.len());
+                out.extend_from_slice(v);
+            }
+        }
+    }
+
+    /// 将全部分块展平为一个缓冲（测试辅助）。
+    /// Flatten all chunks into one buffer (test helper).
     pub fn to_bytes(&self) -> Vec<u8> {
-        self.get_bytes_list(usize::MAX / 4)
-            .into_iter()
-            .flatten()
-            .collect()
+        if matches!(self, Self::Empty) {
+            return Vec::new();
+        }
+        let mut out = Vec::with_capacity(self.encoded_len());
+        self.encode_into(&mut out);
+        out
     }
 
     fn put_bytes_pack(&self, b: &mut BytesListBuilder) {
@@ -372,11 +423,7 @@ impl Secs2 {
             Self::List(items) => {
                 put_header(b, Secs2Item::List, items.len());
                 for child in items {
-                    // Children encode with 1024-byte internal chunks then stream in
-                    // (Secs2List.PutBytesPack parity).
-                    for chunk in child.get_bytes_list(1024) {
-                        b.put_slice(&chunk);
-                    }
+                    child.put_bytes_pack(b);
                 }
             }
             Self::Ascii(s) => {
@@ -470,13 +517,43 @@ fn put_header(b: &mut BytesListBuilder, item: Secs2Item, length: usize) {
             (length & 0xFF) as u8,
         ]);
     } else if length > 0xFF {
-        b.put_slice(&[
-            code | 0x2,
-            ((length >> 8) & 0xFF) as u8,
-            (length & 0xFF) as u8,
-        ]);
+        b.put_slice(&[code | 0x2, ((length >> 8) & 0xFF) as u8, (length & 0xFF) as u8]);
     } else {
         b.put_slice(&[code | 0x1, (length & 0xFF) as u8]);
+    }
+}
+
+fn item_header_len(length: usize) -> usize {
+    if length > 0xFFFF {
+        4
+    } else if length > 0xFF {
+        3
+    } else {
+        2
+    }
+}
+
+fn put_header_vec(out: &mut Vec<u8>, item: Secs2Item, length: usize) {
+    let code = item.code();
+    if length > 0xFFFF {
+        out.extend_from_slice(&[
+            code | 0x3,
+            ((length >> 16) & 0xFF) as u8,
+            ((length >> 8) & 0xFF) as u8,
+            length as u8,
+        ]);
+    } else if length > 0xFF {
+        out.extend_from_slice(&[code | 0x2, (length >> 8) as u8, length as u8]);
+    } else {
+        out.extend_from_slice(&[code | 0x1, length as u8]);
+    }
+}
+
+fn encode_numbers<T, const N: usize>(out: &mut Vec<u8>, item: Secs2Item, values: &[T], to_bytes: impl Fn(&T) -> [u8; N]) {
+    put_header_vec(out, item, values.len() * N);
+    out.reserve(values.len() * N);
+    for value in values {
+        out.extend_from_slice(&to_bytes(value));
     }
 }
 
@@ -522,16 +599,18 @@ impl BytesListBuilder {
     }
 
     fn finish(mut self) -> Vec<Vec<u8>> {
-        // Always include trailing partial chunk (may be empty), matching C#.
+        // 总是带上末尾不完整块（可能为空）。
+        // Always include trailing partial chunk (may be empty).
         self.chunks.push(self.cur);
         self.chunks
     }
 }
 
-// ─── parse ───────────────────────────────────────────────────────────────────
+// ─── 解析 / parse ───────────────────────────────────────────────────────────────────
 
 impl Secs2 {
-    /// Parse chunk list into a SECS-II tree (`Secs2BytesParsers.Parse`).
+    /// 将分块列表解析为 SECS-II 树。
+    /// Parse chunk list into a SECS-II tree.
     pub fn parse(chunks: &[Vec<u8>]) -> Result<Self> {
         let mut pack = BytesPack::new(chunks);
         if !pack.has_remaining() {
@@ -545,8 +624,78 @@ impl Secs2 {
     }
 
     pub fn parse_bytes(bytes: &[u8]) -> Result<Self> {
-        Self::parse(&[bytes.to_vec()])
+        let (value, offset) = stp_parse_slice(bytes, 0)?;
+        if offset != bytes.len() {
+            return Err(Error::BytesParse("not reach end bytes"));
+        }
+        Ok(value)
     }
+}
+
+fn stp_parse_slice(bytes: &[u8], mut offset: usize) -> Result<(Secs2, usize)> {
+    let first = *bytes.get(offset).ok_or(Error::BytesParse("reach end bytes"))?;
+    offset += 1;
+    let item = Secs2Item::from_code(first);
+    let size = match first & 0x03 {
+        3 => {
+            let end = offset.checked_add(3).ok_or(Error::BytesParse("length overflow"))?;
+            let b = bytes.get(offset..end).ok_or(Error::BytesParse("reach end bytes"))?;
+            offset = end;
+            (usize::from(b[0]) << 16) | (usize::from(b[1]) << 8) | usize::from(b[2])
+        }
+        2 => {
+            let end = offset.checked_add(2).ok_or(Error::BytesParse("length overflow"))?;
+            let b = bytes.get(offset..end).ok_or(Error::BytesParse("reach end bytes"))?;
+            offset = end;
+            (usize::from(b[0]) << 8) | usize::from(b[1])
+        }
+        1 => {
+            let value = *bytes.get(offset).ok_or(Error::BytesParse("reach end bytes"))?;
+            offset += 1;
+            usize::from(value)
+        }
+        _ => 0,
+    };
+
+    if item == Secs2Item::List {
+        let mut values = Vec::with_capacity(size);
+        for _ in 0..size {
+            let (value, next) = stp_parse_slice(bytes, offset)?;
+            values.push(value);
+            offset = next;
+        }
+        return Ok((Secs2::List(values), offset));
+    }
+
+    let end = offset.checked_add(size).ok_or(Error::BytesParse("length overflow"))?;
+    let body = bytes.get(offset..end).ok_or(Error::BytesParse("reach end bytes"))?;
+    let value = match item {
+        Secs2Item::Ascii => Secs2::Ascii(String::from_utf8_lossy(body).into_owned()),
+        Secs2Item::Binary => Secs2::Binary(body.to_vec()),
+        Secs2Item::Boolean => Secs2::Boolean(body.iter().map(|&v| v != BYTE_FALSE).collect()),
+        Secs2Item::Int1 => Secs2::Int1(body.iter().map(|&v| v as i8).collect()),
+        Secs2Item::Int2 => Secs2::Int2(parse_numbers(body, 2, |b| i16::from_be_bytes([b[0], b[1]]))?),
+        Secs2Item::Int4 => Secs2::Int4(parse_numbers(body, 4, |b| i32::from_be_bytes([b[0], b[1], b[2], b[3]]))?),
+        Secs2Item::Int8 => Secs2::Int8(parse_numbers(body, 8, |b| i64::from_be_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]))?),
+        Secs2Item::Uint1 => Secs2::Uint1(body.to_vec()),
+        Secs2Item::Uint2 => Secs2::Uint2(parse_numbers(body, 2, |b| u16::from_be_bytes([b[0], b[1]]))?),
+        Secs2Item::Uint4 => Secs2::Uint4(parse_numbers(body, 4, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))?),
+        Secs2Item::Uint8 => Secs2::Uint8(parse_numbers(body, 8, |b| u64::from_be_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]))?),
+        Secs2Item::Float4 => Secs2::Float4(parse_numbers(body, 4, |b| f32::from_bits(u32::from_be_bytes([b[0], b[1], b[2], b[3]])))?),
+        Secs2Item::Float8 => Secs2::Float8(parse_numbers(body, 8, |b| f64::from_bits(u64::from_be_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])))?),
+        Secs2Item::Jis8 => Secs2::Jis8(body.to_vec()),
+        Secs2Item::Unicode => Secs2::Unicode(body.to_vec()),
+        Secs2Item::List => unreachable!(),
+        Secs2Item::Undefined => return Err(Error::UnsupportedDataFormat),
+    };
+    Ok((value, end))
+}
+
+fn parse_numbers<T>(bytes: &[u8], width: usize, parse: impl Fn(&[u8]) -> T) -> Result<Vec<T>> {
+    if !bytes.len().is_multiple_of(width) {
+        return Err(Error::BytesParse("numeric length"));
+    }
+    Ok(bytes.chunks_exact(width).map(parse).collect())
 }
 
 fn stp_parse(pack: &mut BytesPack<'_>) -> Result<Secs2> {
@@ -566,7 +715,7 @@ fn stp_parse(pack: &mut BytesPack<'_>) -> Result<Secs2> {
             n as usize
         }
         1 => usize::from(pack.get()?),
-        _ => 0, // length_bits == 0 → size 0 (unusual but mirror mask path)
+        _ => 0, // length_bits == 0 → size 0（少见，按掩码路径处理） / length_bits == 0 → size 0 (unusual but follow the mask path)
     };
 
     if s2i == Secs2Item::List {
@@ -600,90 +749,98 @@ fn stp_parse(pack: &mut BytesPack<'_>) -> Result<Secs2> {
 }
 
 fn read_i16_be(bs: &[u8]) -> Result<Vec<i16>> {
-    if bs.len() % 2 != 0 {
+    if !bs.len().is_multiple_of(2) {
         return Err(Error::BytesParse("int2 length"));
     }
     Ok(bs
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| i16::from_be_bytes([c[0], c[1]]))
         .collect())
 }
 
 fn read_i32_be(bs: &[u8]) -> Result<Vec<i32>> {
-    if bs.len() % 4 != 0 {
+    if !bs.len().is_multiple_of(4) {
         return Err(Error::BytesParse("int4 length"));
     }
     Ok(bs
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| i32::from_be_bytes([c[0], c[1], c[2], c[3]]))
         .collect())
 }
 
 fn read_i64_be(bs: &[u8]) -> Result<Vec<i64>> {
-    if bs.len() % 8 != 0 {
+    if !bs.len().is_multiple_of(8) {
         return Err(Error::BytesParse("int8 length"));
     }
     Ok(bs
-        .chunks_exact(8)
-        .map(|c| {
-            i64::from_be_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]])
-        })
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|c| i64::from_be_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]))
         .collect())
 }
 
 fn read_u16_be(bs: &[u8]) -> Result<Vec<u16>> {
-    if bs.len() % 2 != 0 {
+    if !bs.len().is_multiple_of(2) {
         return Err(Error::BytesParse("uint2 length"));
     }
     Ok(bs
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| u16::from_be_bytes([c[0], c[1]]))
         .collect())
 }
 
 fn read_u32_be(bs: &[u8]) -> Result<Vec<u32>> {
-    if bs.len() % 4 != 0 {
+    if !bs.len().is_multiple_of(4) {
         return Err(Error::BytesParse("uint4 length"));
     }
     Ok(bs
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| u32::from_be_bytes([c[0], c[1], c[2], c[3]]))
         .collect())
 }
 
 fn read_u64_be(bs: &[u8]) -> Result<Vec<u64>> {
-    if bs.len() % 8 != 0 {
+    if !bs.len().is_multiple_of(8) {
         return Err(Error::BytesParse("uint8 length"));
     }
     Ok(bs
-        .chunks_exact(8)
-        .map(|c| {
-            u64::from_be_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]])
-        })
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|c| u64::from_be_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]))
         .collect())
 }
 
 fn read_f32_be(bs: &[u8]) -> Result<Vec<f32>> {
-    if bs.len() % 4 != 0 {
+    if !bs.len().is_multiple_of(4) {
         return Err(Error::BytesParse("float4 length"));
     }
     Ok(bs
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| f32::from_bits(u32::from_be_bytes([c[0], c[1], c[2], c[3]])))
         .collect())
 }
 
 fn read_f64_be(bs: &[u8]) -> Result<Vec<f64>> {
-    if bs.len() % 8 != 0 {
+    if !bs.len().is_multiple_of(8) {
         return Err(Error::BytesParse("float8 length"));
     }
     Ok(bs
-        .chunks_exact(8)
-        .map(|c| {
-            f64::from_bits(u64::from_be_bytes([
-                c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
-            ]))
-        })
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|c| f64::from_bits(u64::from_be_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]])))
         .collect())
 }
 
@@ -695,11 +852,7 @@ struct BytesPack<'a> {
 
 impl<'a> BytesPack<'a> {
     fn new(chunks: &'a [Vec<u8>]) -> Self {
-        let packs: Vec<&[u8]> = chunks
-            .iter()
-            .map(|c| c.as_slice())
-            .filter(|c| !c.is_empty())
-            .collect();
+        let packs: Vec<&[u8]> = chunks.iter().map(|c| c.as_slice()).filter(|c| !c.is_empty()).collect();
         Self {
             packs,
             i_pack: 0,
@@ -743,7 +896,7 @@ impl<'a> BytesPack<'a> {
     }
 }
 
-// ─── tests (Batch1 + wire batch2 subset) ─────────────────────────────────────
+// ─── 测试 / tests ─────────────────────────────────────
 
 #[cfg(test)]
 mod tests {
@@ -796,20 +949,8 @@ mod tests {
 
     #[test]
     fn secs2_byte_unsigned_wire() {
-        assert_eq!(
-            Secs2::binary(vec![0xFF])
-                .unwrap()
-                .get_byte_at(&[0])
-                .unwrap(),
-            0xFF
-        );
-        assert_eq!(
-            Secs2::binary(vec![0x80])
-                .unwrap()
-                .get_byte_at(&[0])
-                .unwrap(),
-            0x80
-        );
+        assert_eq!(Secs2::binary(vec![0xFF]).unwrap().get_byte_at(&[0]).unwrap(), 0xFF);
+        assert_eq!(Secs2::binary(vec![0x80]).unwrap().get_byte_at(&[0]).unwrap(), 0x80);
     }
 
     #[test]
@@ -876,10 +1017,7 @@ mod tests {
 
     #[test]
     fn secs2item_codes() {
-        assert_eq!(
-            Secs2::ascii("x").unwrap().secs2_item(),
-            Secs2Item::Ascii
-        );
+        assert_eq!(Secs2::ascii("x").unwrap().secs2_item(), Secs2Item::Ascii);
         assert_eq!(Secs2::int4([1]).unwrap().secs2_item(), Secs2Item::Int4);
         assert_eq!(Secs2::bool1(true).secs2_item(), Secs2Item::Boolean);
         assert_eq!(Secs2::list_empty().secs2_item(), Secs2Item::List);
@@ -890,11 +1028,7 @@ mod tests {
     #[test]
     fn nested_list_roundtrip() {
         let a = Secs2::list([
-            Secs2::list([
-                Secs2::ascii("inner").unwrap(),
-                Secs2::uint2([255u16]).unwrap(),
-            ])
-            .unwrap(),
+            Secs2::list([Secs2::ascii("inner").unwrap(), Secs2::uint2([255u16]).unwrap()]).unwrap(),
             Secs2::bool1(true),
         ])
         .unwrap();
@@ -907,6 +1041,7 @@ mod tests {
 
     #[test]
     fn multi_chunk_encode_decode() {
+        // 用很小的 max 强制多分块；解析必须拼回。
         // Force multi-chunk with tiny max; parse must reassemble.
         let ascii = "X".repeat(100);
         let a = Secs2::ascii(&ascii).unwrap();
@@ -918,7 +1053,6 @@ mod tests {
 
     #[test]
     fn secs2_multiblock_roundtrip() {
-        // Secs4Net.Tests: secs2-multiblock-roundtrip
         let big = "X".repeat(600);
         let a = Secs2::ascii(&big).unwrap();
         let bss = a.get_bytes_list(100);
@@ -930,7 +1064,6 @@ mod tests {
 
     #[test]
     fn secs2_multiblock_int4() {
-        // Secs4Net.Tests: secs2-multiblock-int4
         let vals: Vec<i32> = (0..300).map(|i| i * 7).collect();
         let a = Secs2::int4(vals).unwrap();
         let bss = a.get_bytes_list(128);

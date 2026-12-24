@@ -1,37 +1,38 @@
-//! String reactive property (oracle string-compute paths).
+//! 字符串响应式属性（字符串计算路径）。
+//! String reactive property (string-compute paths).
 //!
-//! Source: `StringProperty` / `AbstractStringProperty` / `StringObservable`.
+//! 计算结果是实时 [`BooleanProperty`] / [`IntegerProperty`] / 派生字符串属性。
 //! Compute results are live [`BooleanProperty`] / [`IntegerProperty`] / derived string props.
 
 use super::boolean::BooleanProperty;
 use super::cell::{ListenerId, Property};
 use super::integer::IntegerProperty;
 
-/// String property (`StringProperty`).
+/// 字符串属性 / String property.
 #[derive(Clone)]
 pub struct StringProperty {
     inner: Property<String>,
 }
 
 impl StringProperty {
-    /// `StringProperty.NewInstance(initial)`.
+    /// 以初值构造 / Construct with initial value.
     pub fn new(initial: impl Into<String>) -> Self {
         Self {
             inner: Property::new(initial.into()),
         }
     }
 
-    /// `Get()` / current string.
+    /// 当前字符串 / Current string.
     pub fn get(&self) -> String {
         self.inner.get()
     }
 
-    /// `Set(value)`.
+    /// 设值 / Set value.
     pub fn set(&self, value: impl Into<String>) {
         self.inner.set(value.into());
     }
 
-    /// Display / `ToString()` of current value.
+    /// 当前值的显示形式 / Display of current value.
     pub fn to_string_value(&self) -> String {
         self.get()
     }
@@ -51,7 +52,7 @@ impl StringProperty {
         &self.inner
     }
 
-    /// `ComputeToUpperCase()` — live uppercased string (as `StringProperty`).
+    /// 实时大写字符串 / Live uppercased string (as `StringProperty`).
     pub fn compute_to_upper_case(&self) -> StringProperty {
         let u = StringProperty::new(self.get().to_uppercase());
         let u2 = u.clone();
@@ -59,7 +60,7 @@ impl StringProperty {
         u
     }
 
-    /// `ComputeToLowerCase()`.
+    /// 实时小写字符串 / Live lowercased string.
     pub fn compute_to_lower_case(&self) -> StringProperty {
         let l = StringProperty::new(self.get().to_lowercase());
         let l2 = l.clone();
@@ -67,7 +68,7 @@ impl StringProperty {
         l
     }
 
-    /// `ComputeContains(cs)`.
+    /// 实时是否包含子串 / Live whether the string contains `cs`.
     pub fn compute_contains(&self, cs: &str) -> BooleanProperty {
         let needle = cs.to_string();
         let bp = BooleanProperty::new(self.get().contains(&needle));
@@ -76,17 +77,17 @@ impl StringProperty {
         bp
     }
 
-    /// `ComputeLength()`.
+    /// 实时长度（Unicode 标量个数） / Live length (Unicode scalar count).
     pub fn compute_length(&self) -> IntegerProperty {
         let n = IntegerProperty::new(self.get().chars().count() as i32);
         let n2 = n.clone();
-        // Java/C# String length is UTF-16 code units; for ASCII oracle (Batch1) char count matches.
-        // Use `len()` (bytes) only when all-ASCII; oracle cases use ASCII → chars==bytes.
+        // 长度为 Unicode 标量个数；全 ASCII 时与字节数相同。
+        // Length is Unicode scalar count; equals byte length when all-ASCII.
         self.add_change_listener(move |s| n2.set(s.chars().count() as i32));
         n
     }
 
-    /// `ComputeIsEqualTo(cs)`.
+    /// 实时是否等于 `cs` / Live whether equal to `cs`.
     pub fn compute_is_equal_to(&self, cs: &str) -> BooleanProperty {
         let expected = cs.to_string();
         let bp = BooleanProperty::new(self.get() == expected);
@@ -95,7 +96,7 @@ impl StringProperty {
         bp
     }
 
-    /// `ComputeIsEmpty()`.
+    /// 实时是否为空 / Live whether empty.
     pub fn compute_is_empty(&self) -> BooleanProperty {
         let bp = BooleanProperty::new(self.get().is_empty());
         let bp2 = bp.clone();
@@ -116,13 +117,12 @@ mod tests {
 
     #[test]
     fn string_compute() {
-        // Secs4Net.Tests: string-compute
         let s = StringProperty::new("abc");
         assert_eq!(s.compute_to_upper_case().to_string(), "ABC");
         assert!(s.compute_contains("b").boolean_value());
         assert!(!s.compute_contains("z").boolean_value());
         assert_eq!(s.compute_length().int_value(), 3);
-        // live upper
+        // 实时大写 / live upper
         let up = s.compute_to_upper_case();
         s.set("xy");
         assert_eq!(up.to_string(), "XY");
@@ -131,7 +131,6 @@ mod tests {
 
     #[test]
     fn string_compute_is_equal_to_reactive() {
-        // Secs4Net.Tests: string-compute-isEqualTo-reactive
         let s = StringProperty::new("foo");
         let eq = s.compute_is_equal_to("foo");
         assert!(eq.boolean_value());

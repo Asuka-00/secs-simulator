@@ -1,8 +1,8 @@
+//! Float / Double 响应式属性（协议路径基础 + 轻量计算）。
 //! Float / Double reactive properties (protocol-path basics + light compute).
 //!
-//! Source: `FloatProperty` / `DoubleProperty` / `NumberProperty`.
-//! Equality is bit-exact (`==`), matching boxed float/double value equality in the
-//! Java/C# property layer for normal finite values used by protocol config.
+//! 相等为按位精确（`==`），与协议配置所用的有限值一致。
+//! Equality is bit-exact (`==`), matching finite values used by protocol config.
 
 use std::time::Duration;
 
@@ -10,26 +10,26 @@ use super::boolean::BooleanProperty;
 use super::cell::{ListenerId, Property, WaitTimeout};
 use super::timeout::TimeUnit;
 
-/// Float property (`FloatProperty`).
+/// Float 属性 / Float property.
 #[derive(Clone)]
 pub struct FloatProperty {
     inner: Property<f32>,
 }
 
 impl FloatProperty {
-    /// `FloatProperty.NewInstance(initial)`.
+    /// 以初值构造 / Construct with initial value.
     pub fn new(initial: f32) -> Self {
         Self {
             inner: Property::new(initial),
         }
     }
 
-    /// `FloatValue()` / current value.
+    /// 当前值 / Current value.
     pub fn float_value(&self) -> f32 {
         self.inner.get()
     }
 
-    /// `Set(value)`.
+    /// 设值 / Set value.
     pub fn set(&self, value: f32) {
         self.inner.set(value);
     }
@@ -38,23 +38,13 @@ impl FloatProperty {
         self.inner.wait_until(|v| *v == expected);
     }
 
-    pub fn wait_until_equal_to_timeout(
-        &self,
-        expected: f32,
-        timeout: i64,
-        unit: TimeUnit,
-    ) -> Result<(), WaitTimeout> {
+    pub fn wait_until_equal_to_timeout(&self, expected: f32, timeout: i64, unit: TimeUnit) -> Result<(), WaitTimeout> {
         self.inner
             .wait_until_timeout(|v| *v == expected, unit.to_std_duration(timeout))
     }
 
-    pub fn wait_until_equal_to_duration(
-        &self,
-        expected: f32,
-        timeout: Duration,
-    ) -> Result<(), WaitTimeout> {
-        self.inner
-            .wait_until_timeout(|v| *v == expected, timeout)
+    pub fn wait_until_equal_to_duration(&self, expected: f32, timeout: Duration) -> Result<(), WaitTimeout> {
+        self.inner.wait_until_timeout(|v| *v == expected, timeout)
     }
 
     pub fn wait_until_greater_than(&self, threshold: f32) {
@@ -76,7 +66,7 @@ impl FloatProperty {
         &self.inner
     }
 
-    /// `ComputeIsEqualTo(n)`.
+    /// 实时布尔：`value == n` / Live boolean bound to `value == n`.
     pub fn compute_is_equal_to(&self, n: f32) -> BooleanProperty {
         let bp = BooleanProperty::new(self.float_value() == n);
         let bp2 = bp.clone();
@@ -84,7 +74,7 @@ impl FloatProperty {
         bp
     }
 
-    /// `ComputeIsGreaterThan(n)`.
+    /// 实时布尔：`value > n` / Live boolean bound to `value > n`.
     pub fn compute_is_greater_than(&self, n: f32) -> BooleanProperty {
         let bp = BooleanProperty::new(self.float_value() > n);
         let bp2 = bp.clone();
@@ -92,7 +82,7 @@ impl FloatProperty {
         bp
     }
 
-    /// `Add(other)` — live sum.
+    /// 实时和 / Live sum.
     pub fn add(&self, other: &FloatProperty) -> FloatProperty {
         let sum = FloatProperty::new(self.float_value() + other.float_value());
         let sum_a = sum.clone();
@@ -105,26 +95,26 @@ impl FloatProperty {
     }
 }
 
-/// Double property (`DoubleProperty`).
+/// Double 属性 / Double property.
 #[derive(Clone)]
 pub struct DoubleProperty {
     inner: Property<f64>,
 }
 
 impl DoubleProperty {
-    /// `DoubleProperty.NewInstance(initial)`.
+    /// 以初值构造 / Construct with initial value.
     pub fn new(initial: f64) -> Self {
         Self {
             inner: Property::new(initial),
         }
     }
 
-    /// `DoubleValue()` / current value.
+    /// 当前值 / Current value.
     pub fn double_value(&self) -> f64 {
         self.inner.get()
     }
 
-    /// `Set(value)`.
+    /// 设值 / Set value.
     pub fn set(&self, value: f64) {
         self.inner.set(value);
     }
@@ -133,12 +123,7 @@ impl DoubleProperty {
         self.inner.wait_until(|v| *v == expected);
     }
 
-    pub fn wait_until_equal_to_timeout(
-        &self,
-        expected: f64,
-        timeout: i64,
-        unit: TimeUnit,
-    ) -> Result<(), WaitTimeout> {
+    pub fn wait_until_equal_to_timeout(&self, expected: f64, timeout: i64, unit: TimeUnit) -> Result<(), WaitTimeout> {
         self.inner
             .wait_until_timeout(|v| *v == expected, unit.to_std_duration(timeout))
     }
@@ -162,7 +147,7 @@ impl DoubleProperty {
         &self.inner
     }
 
-    /// `ComputeIsEqualTo(n)`.
+    /// 实时布尔：`value == n` / Live boolean bound to `value == n`.
     pub fn compute_is_equal_to(&self, n: f64) -> BooleanProperty {
         let bp = BooleanProperty::new(self.double_value() == n);
         let bp2 = bp.clone();
@@ -170,7 +155,7 @@ impl DoubleProperty {
         bp
     }
 
-    /// `ComputeIsGreaterThan(n)`.
+    /// 实时布尔：`value > n` / Live boolean bound to `value > n`.
     pub fn compute_is_greater_than(&self, n: f64) -> BooleanProperty {
         let bp = BooleanProperty::new(self.double_value() > n);
         let bp2 = bp.clone();
@@ -178,7 +163,7 @@ impl DoubleProperty {
         bp
     }
 
-    /// `Add(other)` — live sum.
+    /// 实时和 / Live sum.
     pub fn add(&self, other: &DoubleProperty) -> DoubleProperty {
         let sum = DoubleProperty::new(self.double_value() + other.double_value());
         let sum_a = sum.clone();

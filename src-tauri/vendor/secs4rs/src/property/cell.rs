@@ -1,6 +1,8 @@
+//! 通用响应式单元：get/set、变更监听、wait_until（含超时）。
 //! Generic reactive cell: get/set, change listeners, wait_until (+ timeout).
 //!
-//! Idiomatic stand-in for the Secs4Net `AbstractProperty` + wait paths.
+//! 用 `Mutex` + `Condvar` 实现等待；`wait_while` 容忍虚假唤醒，
+//! 可观察结果不变（条件满足 → Ok；超时 → Err）。
 //! Uses `Mutex` + `Condvar`; `wait_while` tolerates spurious wakeups while
 //! preserving observable results (condition met → Ok; timeout → Err).
 
@@ -9,9 +11,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+/// 限时等待在谓词成立前到期。
 /// Error when a timed wait expires before the predicate holds.
-///
-/// Maps to Java/`System.TimeoutException` on the Secs4Net path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WaitTimeout;
 
@@ -23,11 +24,13 @@ impl std::fmt::Display for WaitTimeout {
 
 impl std::error::Error for WaitTimeout {}
 
+/// 不透明监听器 id（用于移除）。
 /// Opaque listener id (for remove).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ListenerId(u64);
 
 impl ListenerId {
+    /// 由原始 id 构造（通信器接收监听注册表使用）。
     /// Construct from raw id (used by communicator receive-listener registries).
     pub const fn from_raw(id: u64) -> Self {
         Self(id)
@@ -51,7 +54,7 @@ struct Inner<T> {
     next_id: AtomicU64,
 }
 
-/// Thread-safe reactive property cell.
+/// 线程安全的响应式属性单元 / Thread-safe reactive property cell.
 #[derive(Clone)]
 pub struct Property<T> {
     inner: Arc<Inner<T>>,
@@ -74,13 +77,13 @@ where
         }
     }
 
-    /// Current value (cloned under lock).
+    /// 当前值（加锁后克隆） / Current value (cloned under lock).
     pub fn get(&self) -> T {
         self.inner.state.lock().expect("property lock").value.clone()
     }
 
-    /// Set value; notify listeners and wake waiters only if changed
-    /// (`EqualityComparer` / `PartialEq` parity).
+    /// 设值；仅在变化时通知监听器并唤醒等待者（`PartialEq`）。
+    /// Set value; notify listeners and wake waiters only if changed (`PartialEq`).
     pub fn set(&self, value: T) {
         let (snapshot, listeners) = {
             let mut g = self.inner.state.lock().expect("property lock");
@@ -89,10 +92,10 @@ where
             }
             g.value = value;
             let snapshot = g.value.clone();
+            // 先快照监听器再放锁再回调，避免监听器重入 get/set/wait_until 时死锁。
             // Snapshot listeners and drop the lock before callbacks so a listener
             // re-entering get/set/wait_until cannot deadlock on std Mutex.
-            let listeners: Vec<ListenerFn<T>> =
-                g.listeners.iter().map(|(_, f)| Arc::clone(f)).collect();
+            let listeners: Vec<ListenerFn<T>> = g.listeners.iter().map(|(_, f)| Arc::clone(f)).collect();
             (snapshot, listeners)
         };
         for f in &listeners {
@@ -101,7 +104,8 @@ where
         self.inner.cond.notify_all();
     }
 
-    /// Add listener; immediately invoked with current value (C# parity).
+    /// 添加监听器；立即用当前值回调一次。返回是否为新注册（id 唯一，恒为新）。
+    /// Add listener; immediately invoked with current value.
     /// Returns whether this was a new registration (always true — ids unique).
     pub fn add_change_listener<F>(&self, listener: F) -> ListenerId
     where
@@ -113,12 +117,14 @@ where
         let current = g.value.clone();
         g.listeners.push((id, Arc::clone(&f)));
         drop(g);
-        // Immediate notify outside lock reduces re-entrancy risk; C# does it under
-        // reentrant lock. Observable result: listener sees current value once on add.
+        // 锁外立即通知，降低重入风险。可观察结果：注册时监听器看到一次当前值。
+        // Immediate notify outside lock reduces re-entrancy risk.
+        // Observable result: listener sees current value once on add.
         f(&current);
         id
     }
 
+    /// 按 id 移除监听器。已移除则返回 true。
     /// Remove listener by id. Returns true if removed.
     pub fn remove_change_listener(&self, id: ListenerId) -> bool {
         let mut g = self.inner.state.lock().expect("property lock");
@@ -127,7 +133,7 @@ where
         g.listeners.len() != before
     }
 
-    /// Block until `pred(&value)` is true.
+    /// 阻塞直到 `pred(&value)` 为 true / Block until `pred(&value)` is true.
     pub fn wait_until<P>(&self, mut pred: P)
     where
         P: FnMut(&T) -> bool,
@@ -138,22 +144,14 @@ where
         }
     }
 
-    /// Block until predicate holds or timeout elapses.
-    pub fn wait_until_timeout<P>(
-        &self,
-        mut pred: P,
-        timeout: Duration,
-    ) -> Result<(), WaitTimeout>
+    /// 阻塞直到谓词成立或超时 / Block until predicate holds or timeout elapses.
+    pub fn wait_until_timeout<P>(&self, mut pred: P, timeout: Duration) -> Result<(), WaitTimeout>
     where
         P: FnMut(&T) -> bool,
     {
         if timeout.is_zero() {
             let g = self.inner.state.lock().expect("property lock");
-            return if pred(&g.value) {
-                Ok(())
-            } else {
-                Err(WaitTimeout)
-            };
+            return if pred(&g.value) { Ok(()) } else { Err(WaitTimeout) };
         }
 
         let g = self.inner.state.lock().expect("property lock");
@@ -168,13 +166,14 @@ where
         } else if wait_result.timed_out() {
             Err(WaitTimeout)
         } else {
+            // 虚假唤醒/竞态：再检查已失败 — 仍不满足则视为超时（少见）。
             // Spurious / race: re-check already failed — treat as timeout only if
             // still not satisfied (should be rare).
             Err(WaitTimeout)
         }
     }
 
-    /// Wait until value equals `expected` (by `PartialEq`).
+    /// 等到值等于 `expected`（`PartialEq`） / Wait until value equals `expected` (by `PartialEq`).
     pub fn wait_until_equal_to(&self, expected: &T)
     where
         T: PartialEq,
@@ -182,12 +181,8 @@ where
         self.wait_until(|v| v == expected);
     }
 
-    /// Timed equal wait.
-    pub fn wait_until_equal_to_timeout(
-        &self,
-        expected: &T,
-        timeout: Duration,
-    ) -> Result<(), WaitTimeout>
+    /// 限时等到值相等 / Timed wait until value equals expected.
+    pub fn wait_until_equal_to_timeout(&self, expected: &T, timeout: Duration) -> Result<(), WaitTimeout>
     where
         T: PartialEq,
     {
@@ -210,11 +205,11 @@ mod tests {
         p.add_change_listener(move |v| {
             h.fetch_add(*v, Ordering::SeqCst);
         });
-        // immediate notify with 1
+        // 注册时立即用当前值 1 通知 / Immediate notify with current value 1
         assert_eq!(hits.load(Ordering::SeqCst), 1);
         p.set(2);
         assert_eq!(hits.load(Ordering::SeqCst), 1 + 2);
-        p.set(2); // no change → no notify
+        p.set(2); // 未变化 → 不通知 / no change → no notify
         assert_eq!(hits.load(Ordering::SeqCst), 3);
         assert_eq!(p.get(), 2);
     }
@@ -243,7 +238,7 @@ mod tests {
         let p2 = p.clone();
         p.add_change_listener(move |v| {
             if *v == 1 {
-                // Re-enter set from listener (must not deadlock).
+                // 从监听器重入 set（不得死锁） / Re-enter set from listener (must not deadlock).
                 p2.set(2);
             }
         });

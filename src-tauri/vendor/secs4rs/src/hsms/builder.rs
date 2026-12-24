@@ -1,6 +1,5 @@
+//! HSMS 控制 / 数据请求与应答构造。
 //! HSMS control/data request/response builders.
-//!
-//! Source: `AbstractHsmsMessageBuilder` + `AbstractHsmsSsMessageBuilder`.
 
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -11,7 +10,7 @@ use super::message_type::HsmsMessageType;
 use super::status::{DeselectStatus, RejectReason, SelectStatus};
 use super::Result;
 
-/// Auto-increment system-bytes serial (`AbstractSecsMessageBuilder._autoNum`).
+/// 自增 system-bytes 序号 / Auto-increment system-bytes serial.
 #[derive(Debug, Default)]
 pub struct SystemBytesCounter {
     auto_num: AtomicI32,
@@ -24,11 +23,13 @@ impl SystemBytesCounter {
         }
     }
 
-    /// Next 4 system-bytes (host: high 2 = 0; equip: high 2 = session_id BE).
+    /// 下一组 4 字节 system-bytes（Host：高 2 字节为 0；Equip：高 2 字节为 Session-ID 大端）。
+    /// Next 4 system-bytes (Host: high 2 = 0; Equip: high 2 = Session-ID BE).
     ///
-    /// Serial is low 2 bytes after atomic increment (parity with Interlocked.Increment).
+    /// 序号为原子递增后的低 2 字节。
+    /// Serial is the low 2 bytes after atomic increment.
     pub fn next(&self, is_equip: bool, session_id: i32) -> [u8; 4] {
-        let num = self.auto_num.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+        let num = self.auto_num.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
         let lo = ((num >> 8) as u8, num as u8);
         if is_equip {
             [(session_id >> 8) as u8, session_id as u8, lo.0, lo.1]
@@ -55,53 +56,58 @@ fn control_req_device(device: [u8; 2], msg_type: HsmsMessageType, sys: [u8; 4]) 
 }
 
 fn control_req(msg_type: HsmsMessageType, sys: [u8; 4]) -> Result<HsmsMessage> {
-    // SS control req: device-bytes fixed 0xFF,0xFF (AbstractHsmsSsMessageBuilder).
+    // HSMS-SS 控制请求：device-bytes 固定 0xFF,0xFF。
+    // HSMS-SS control req: device-bytes fixed 0xFF,0xFF.
     control_req_device([0xFF, 0xFF], msg_type, sys)
 }
 
-/// Build SELECT.req (SS: device-bytes 0xFFFF).
+/// 构造 SELECT.req（HSMS-SS：device-bytes 0xFFFF）/ Build SELECT.req (HSMS-SS: device-bytes 0xFFFF).
 pub fn build_select_request(sys: [u8; 4]) -> Result<HsmsMessage> {
     control_req(HsmsMessageType::SelectReq, sys)
 }
 
-/// Build SELECT.req for HSMS-GS (device-bytes = session-id BE).
-///
-/// Source: `AbstractHsmsGsMessageBuilder.BuildSelectRequest`.
+/// 为 HSMS-GS 构造 SELECT.req（device-bytes = Session-ID 大端）。
+/// Build SELECT.req for HSMS-GS (device-bytes = Session-ID BE).
 pub fn build_select_request_gs(session_id: i32, sys: [u8; 4]) -> Result<HsmsMessage> {
     let device = [(session_id >> 8) as u8, session_id as u8];
     control_req_device(device, HsmsMessageType::SelectReq, sys)
 }
 
-/// Build LINKTEST.req (device-bytes 0xFFFF; SS and GS linktest).
+/// 构造 LINKTEST.req（device-bytes 0xFFFF；HSMS-SS 与 HSMS-GS Linktest）。
+/// Build LINKTEST.req (device-bytes 0xFFFF; HSMS-SS and HSMS-GS Linktest).
 pub fn build_linktest_request(sys: [u8; 4]) -> Result<HsmsMessage> {
     control_req(HsmsMessageType::LinktestReq, sys)
 }
 
-/// Build SEPARATE.req (SS: device-bytes 0xFFFF).
+/// 构造 SEPARATE.req（HSMS-SS：device-bytes 0xFFFF）/ Build SEPARATE.req (HSMS-SS: device-bytes 0xFFFF).
 pub fn build_separate_request(sys: [u8; 4]) -> Result<HsmsMessage> {
     control_req(HsmsMessageType::SeparateReq, sys)
 }
 
-/// Build SEPARATE.req for HSMS-GS (device-bytes = session-id BE).
+/// 为 HSMS-GS 构造 SEPARATE.req（device-bytes = Session-ID 大端）。
+/// Build SEPARATE.req for HSMS-GS (device-bytes = Session-ID BE).
 pub fn build_separate_request_gs(session_id: i32, sys: [u8; 4]) -> Result<HsmsMessage> {
     let device = [(session_id >> 8) as u8, session_id as u8];
     control_req_device(device, HsmsMessageType::SeparateReq, sys)
 }
 
-/// Build DESELECT.req (SS: device-bytes 0xFFFF).
+/// 构造 DESELECT.req（HSMS-SS：device-bytes 0xFFFF）/ Build DESELECT.req (HSMS-SS: device-bytes 0xFFFF).
 pub fn build_deselect_request(sys: [u8; 4]) -> Result<HsmsMessage> {
     control_req(HsmsMessageType::DeselectReq, sys)
 }
 
-/// Build DESELECT.req for HSMS-GS (device-bytes = session-id BE).
+/// 为 HSMS-GS 构造 DESELECT.req（device-bytes = Session-ID 大端）。
+/// Build DESELECT.req for HSMS-GS (device-bytes = Session-ID BE).
 pub fn build_deselect_request_gs(session_id: i32, sys: [u8; 4]) -> Result<HsmsMessage> {
     let device = [(session_id >> 8) as u8, session_id as u8];
     control_req_device(device, HsmsMessageType::DeselectReq, sys)
 }
 
+/// 构造 primary DATA 报文（新 system-bytes）。
 /// Build primary DATA message (new system-bytes).
 ///
-/// Header: session BE, stream|wbit, func, p/s=0/0, sys[4].
+/// 头：session 大端，Stream|W-bit，Function，p/s=0/0，sys[4]。
+/// Header: session BE, Stream|W-bit, Function, p/s=0/0, sys[4].
 pub fn build_data_message(
     session_id: i32,
     strm: i32,
@@ -129,6 +135,7 @@ pub fn build_data_message(
     HsmsMessage::of_with_body(&h, body)
 }
 
+/// 构造应答 DATA 报文（复用 primary 的 system-bytes）。
 /// Build reply DATA message (reuses primary system-bytes).
 pub fn build_data_reply(
     session_id: i32,
@@ -141,8 +148,10 @@ pub fn build_data_reply(
     build_data_reply_from_header(session_id, &primary.header10_bytes(), strm, func, wbit, body)
 }
 
+/// 从 primary 的 10 字节头构造应答 DATA（复用 system-bytes）。
 /// Build reply DATA from primary header-10-bytes (system-bytes reuse).
 ///
+/// 供仅有 `SecsMessage` 面的实体 SxF0 路径使用。
 /// Used by entity SxF0 path when only `SecsMessage` surface is available.
 pub fn build_data_reply_from_header(
     session_id: i32,
@@ -172,7 +181,8 @@ pub fn build_data_reply_from_header(
     HsmsMessage::of_with_body(&h, body)
 }
 
-/// Build SELECT.rsp from primary request (preserves session + system bytes).
+/// 从 primary 请求构造 SELECT.rsp（保留 session 与 system-bytes）。
+/// Build SELECT.rsp from primary request (preserves session + system-bytes).
 pub fn build_select_response(primary: &HsmsMessage, status: SelectStatus) -> Result<HsmsMessage> {
     let bs = primary.header10_bytes();
     let h = [
@@ -190,11 +200,8 @@ pub fn build_select_response(primary: &HsmsMessage, status: SelectStatus) -> Res
     HsmsMessage::of(&h)
 }
 
-/// Build DESELECT.rsp from primary request.
-pub fn build_deselect_response(
-    primary: &HsmsMessage,
-    status: DeselectStatus,
-) -> Result<HsmsMessage> {
+/// 从 primary 请求构造 DESELECT.rsp / Build DESELECT.rsp from primary request.
+pub fn build_deselect_response(primary: &HsmsMessage, status: DeselectStatus) -> Result<HsmsMessage> {
     let bs = primary.header10_bytes();
     let h = [
         bs[0],
@@ -211,7 +218,7 @@ pub fn build_deselect_response(
     HsmsMessage::of(&h)
 }
 
-/// Build LINKTEST.rsp from primary request.
+/// 从 primary 请求构造 LINKTEST.rsp / Build LINKTEST.rsp from primary request.
 pub fn build_linktest_response(primary: &HsmsMessage) -> Result<HsmsMessage> {
     let bs = primary.header10_bytes();
     let h = [
@@ -229,12 +236,10 @@ pub fn build_linktest_response(primary: &HsmsMessage) -> Result<HsmsMessage> {
     HsmsMessage::of(&h)
 }
 
-/// Build REJECT.req referencing the offending message.
-pub fn build_reject_request(
-    reference: &HsmsMessage,
-    reason: RejectReason,
-) -> Result<HsmsMessage> {
+/// 构造引用违规报文的 REJECT.req / Build REJECT.req referencing the offending message.
+pub fn build_reject_request(reference: &HsmsMessage, reason: RejectReason) -> Result<HsmsMessage> {
     let bs = reference.header10_bytes();
+    // byte2 回显违规的 P-type（byte4）或 S-type（byte5）。
     // byte2 echoes offending P-type (byte4) or S-type (byte5).
     let b2 = if reason == RejectReason::NotSupportTypeP {
         bs[4]
@@ -260,7 +265,8 @@ pub fn build_reject_request(
 mod tests {
     use super::*;
 
-    /// primary SELECT_REQ: device=0x0005, p/s=0/1, sysbytes=AA BB CC DD
+    /// primary SELECT_REQ：Device-ID=0x0005，p/s=0/1，system-bytes=AA BB CC DD
+    /// primary SELECT_REQ: Device-ID=0x0005, p/s=0/1, system-bytes=AA BB CC DD
     fn primary_header() -> [u8; 10] {
         [0x00, 0x05, 0x00, 0x00, 0x00, 0x01, 0xAA, 0xBB, 0xCC, 0xDD]
     }
@@ -302,8 +308,10 @@ mod tests {
         let primary = HsmsMessage::of(&primary_header()).unwrap();
         let rej = build_reject_request(&primary, RejectReason::NotSupportTypeS).unwrap();
         assert_eq!(rej.message_type(), HsmsMessageType::RejectReq);
+        // 原因 NOT_SUPPORT_TYPE_S = 1，位于 byte[3]
         // reason NOT_SUPPORT_TYPE_S = 1 in byte[3]
         assert_eq!(rej.header10_bytes()[3], 0x01);
+        // byte2 回显引用报文的 S-type（SELECT_REQ s=1）
         // byte2 echoes S-type of reference (SELECT_REQ s=1)
         assert_eq!(rej.header10_bytes()[2], 0x01);
     }
@@ -326,11 +334,13 @@ mod tests {
         let req = build_select_request_gs(0x0A0B, sys).unwrap();
         assert_eq!(req.message_type(), HsmsMessageType::SelectReq);
         let h = req.header10_bytes();
-        // GS: device-bytes = session id, not 0xFFFF
+        // HSMS-GS：device-bytes = Session-ID，而非 0xFFFF
+        // HSMS-GS: device-bytes = Session-ID, not 0xFFFF
         assert_eq!(&h[0..2], &[0x0A, 0x0B]);
         assert_eq!(&h[4..6], &[0x00, 0x01]);
         assert_eq!(&h[6..10], &sys);
-        // Control with non-FFFF session bytes keeps raw session id
+        // 控制报文且 session 字节非 FFFF 时保留原始 Session-ID
+        // Control with non-FFFF session bytes keeps raw Session-ID
         assert_eq!(req.session_id(), 0x0A0B);
     }
 
@@ -362,24 +372,8 @@ mod tests {
 
     #[test]
     fn hsms_build_data_reply_reuses_sysbytes() {
-        let primary = build_data_message(
-            10,
-            1,
-            1,
-            true,
-            Secs2::empty(),
-            [0xAA, 0xBB, 0xCC, 0xDD],
-        )
-        .unwrap();
-        let reply = build_data_reply(
-            10,
-            &primary,
-            1,
-            2,
-            false,
-            Secs2::ascii("OK").unwrap(),
-        )
-        .unwrap();
+        let primary = build_data_message(10, 1, 1, true, Secs2::empty(), [0xAA, 0xBB, 0xCC, 0xDD]).unwrap();
+        let reply = build_data_reply(10, &primary, 1, 2, false, Secs2::ascii("OK").unwrap()).unwrap();
         assert!(!reply.wbit());
         assert_eq!(reply.get_function(), 2);
         assert_eq!(reply.system_bytes_key(), primary.system_bytes_key());

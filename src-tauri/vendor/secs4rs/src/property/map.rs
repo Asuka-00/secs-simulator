@@ -1,6 +1,5 @@
-//! Map reactive property (oracle map-compute-containsKey path).
-//!
-//! Source: `MapProperty` / `AbstractMapProperty` / `MapObservable`.
+//! 映射响应式属性（含 containsKey 计算）。
+//! Map reactive property (with containsKey compute).
 
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -9,7 +8,7 @@ use super::boolean::BooleanProperty;
 use super::cell::{ListenerId, Property};
 use super::integer::IntegerProperty;
 
-/// Map property (`MapProperty<K,V>`).
+/// 映射属性 / Map property.
 #[derive(Clone)]
 pub struct MapProperty<K, V>
 where
@@ -24,14 +23,14 @@ where
     K: Clone + Eq + Hash + Send + 'static,
     V: Clone + PartialEq + Send + 'static,
 {
-    /// `MapProperty.NewInstance()` — empty map.
+    /// 构造空映射 / Construct an empty map.
     pub fn new() -> Self {
         Self {
             inner: Property::new(HashMap::new()),
         }
     }
 
-    /// Element count (`Count`).
+    /// 元素个数 / Element count.
     pub fn count(&self) -> usize {
         self.inner.get().len()
     }
@@ -40,22 +39,23 @@ where
         self.inner.get().is_empty()
     }
 
-    /// Snapshot.
+    /// 快照 / Snapshot.
     pub fn to_map(&self) -> HashMap<K, V> {
         self.inner.get()
     }
 
-    /// `ContainsKey(key)`.
+    /// 是否包含该键 / Whether the map contains `key`.
     pub fn contains_key(&self, key: &K) -> bool {
         self.inner.get().contains_key(key)
     }
 
-    /// `TryGetValue` / get clone.
+    /// 按键取值（克隆） / Get a clone of the value for `key`.
     pub fn get(&self, key: &K) -> Option<V> {
         self.inner.get().get(key).cloned()
     }
 
-    /// Indexer set / `Add`/`put` — always notifies when value changes or key is new.
+    /// 插入或覆盖；键新增或值变化时通知。
+    /// Insert or replace; notifies when the key is new or the value changes.
     pub fn insert(&self, key: K, value: V) {
         let mut m = self.inner.get();
         let changed = match m.get(&key) {
@@ -68,7 +68,7 @@ where
         }
     }
 
-    /// `Remove(key)` — returns whether removed.
+    /// 按键移除；返回是否已移除 / Remove by key; returns whether removed.
     pub fn remove(&self, key: &K) -> bool {
         let mut m = self.inner.get();
         if m.remove(key).is_some() {
@@ -79,7 +79,7 @@ where
         }
     }
 
-    /// `Clear()`.
+    /// 清空 / Clear.
     pub fn clear(&self) {
         if !self.is_empty() {
             self.inner.set(HashMap::new());
@@ -97,7 +97,7 @@ where
         self.inner.remove_change_listener(id)
     }
 
-    /// `ComputeContainsKey(key)`.
+    /// 实时布尔：是否包含该键 / Live whether the map contains `key`.
     pub fn compute_contains_key(&self, key: K) -> BooleanProperty
     where
         K: Sync,
@@ -108,7 +108,7 @@ where
         bp
     }
 
-    /// `ComputeSize()`.
+    /// 实时整数：映射大小 / Live integer bound to map size.
     pub fn compute_size(&self) -> IntegerProperty {
         let n = IntegerProperty::new(self.count() as i32);
         let n2 = n.clone();
@@ -116,7 +116,7 @@ where
         n
     }
 
-    /// `ComputeIsEmpty()`.
+    /// 实时是否为空 / Live whether empty.
     pub fn compute_is_empty(&self) -> BooleanProperty {
         let bp = BooleanProperty::new(self.is_empty());
         let bp2 = bp.clone();
@@ -141,7 +141,6 @@ mod tests {
 
     #[test]
     fn map_compute_contains_key_reactive() {
-        // Secs4Net.Tests: map-compute-containsKey-reactive
         let mp: MapProperty<String, i32> = MapProperty::new();
         let has_k = mp.compute_contains_key("k".into());
         assert!(!has_k.boolean_value());
@@ -161,7 +160,7 @@ mod tests {
         assert_eq!(mp.get(&"a".into()), Some(1));
         let size = mp.compute_size();
         assert_eq!(size.int_value(), 2);
-        mp.insert("a".into(), 1); // no change → no notify (size still 2)
+        mp.insert("a".into(), 1); // 未变化 → 不通知（size 仍为 2） / no change → no notify (size still 2)
         assert_eq!(size.int_value(), 2);
         mp.insert("a".into(), 9);
         assert_eq!(mp.get(&"a".into()), Some(9));

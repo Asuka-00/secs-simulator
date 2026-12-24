@@ -1,19 +1,21 @@
-//! SML message / data-item parser (oracle-oriented subset).
+//! SML 报文与数据项解析器（覆盖常用子集）。
+//! SML message / data-item parser (commonly used subset).
 //!
-//! Source: `SmlMessage.Of` / `AbstractSmlDataItemParser` (type coverage; not full grammar).
-//!
+//! 支持：
 //! Supports:
 //! - `S{stream}F{func} [W] .`
-//! - Nested `<L ... >`
-//! - A (quoted + `0xNN` escapes), B (hex/dec), BOOLEAN
+//! - 嵌套 `<L ... >` / Nested `<L ... >`
+//! - A（引号 + `0xNN` 转义）、B（十六/十进制）、BOOLEAN
+//!   A (quoted + `0xNN` escapes), B (hex/dec), BOOLEAN
 //! - U1/U2/U4/U8, I1/I2/I4/I8, F4/F8
-//! - Optional size bracket after type: `<U4[1] 100>`
+//! - 类型后可选尺寸括号：`<U4[1] 100>`
+//!   Optional size bracket after type: `<U4[1] 100>`
 
 use crate::secs2::Secs2;
 
 use super::error::{Error, Result};
 
-/// Parsed SML message.
+/// 已解析的 SML 报文 / Parsed SML message.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SmlMessage {
     stream: i32,
@@ -23,7 +25,7 @@ pub struct SmlMessage {
 }
 
 impl SmlMessage {
-    /// `SmlMessage.Of(string)`.
+    /// 从字符串解析 SML 报文 / Parse an SML message from a string.
     pub fn of(s: &str) -> Result<Self> {
         let s = s.trim();
         if !s.ends_with('.') {
@@ -181,7 +183,8 @@ impl<'a> Parser<'a> {
             .to_ascii_uppercase())
     }
 
-    /// Optional `[n]` size after type token (value ignored; parity with SeekSizeString).
+    /// 可选的类型后 `[n]` 尺寸（数值忽略）。
+    /// Optional `[n]` size after type token (value ignored).
     fn skip_size_bracket(&mut self) -> Result<()> {
         self.skip_ws();
         if self.peek() != Some(b'[') {
@@ -213,6 +216,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_ascii(&mut self) -> Result<Secs2> {
+        // 累积引号片段与 0xNN / 十进制字节转义，直到 '>'。
         // Accumulate quoted fragments and 0xNN / decimal byte escapes until '>'.
         let mut out = String::new();
         loop {
@@ -224,8 +228,8 @@ impl<'a> Parser<'a> {
                     let start = self.i;
                     while let Some(c) = self.peek() {
                         if c == b'"' {
-                            let s = std::str::from_utf8(&self.bytes[start..self.i])
-                                .map_err(|_| Error::Parse("utf8"))?;
+                            let s =
+                                std::str::from_utf8(&self.bytes[start..self.i]).map_err(|_| Error::Parse("utf8"))?;
                             out.push_str(s);
                             self.bump();
                             break;
@@ -334,10 +338,7 @@ impl<'a> Parser<'a> {
                 break;
             }
             let tok = self.read_token_until_ws_or_gt()?;
-            vals.push(
-                tok.parse::<f32>()
-                    .map_err(|_| Error::DataItem("float4 parse"))?,
-            );
+            vals.push(tok.parse::<f32>().map_err(|_| Error::DataItem("float4 parse"))?);
         }
         Ok(vals)
     }
@@ -353,10 +354,7 @@ impl<'a> Parser<'a> {
                 break;
             }
             let tok = self.read_token_until_ws_or_gt()?;
-            vals.push(
-                tok.parse::<f64>()
-                    .map_err(|_| Error::DataItem("float8 parse"))?,
-            );
+            vals.push(tok.parse::<f64>().map_err(|_| Error::DataItem("float8 parse"))?);
         }
         Ok(vals)
     }
@@ -378,13 +376,11 @@ impl<'a> Parser<'a> {
     }
 }
 
-/// `0xNN` hex or decimal integer → byte (parity with ToByte).
+/// `0xNN` 十六进制或十进制整数 → 字节。
+/// `0xNN` hex or decimal integer → byte.
 fn parse_byte_token(tok: &str) -> Result<u8> {
     let t = tok.trim();
-    if let Some(rest) = t
-        .strip_prefix("0x")
-        .or_else(|| t.strip_prefix("0X"))
-    {
+    if let Some(rest) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
         u8::from_str_radix(rest, 16).map_err(|_| Error::DataItem("hex byte"))
     } else {
         let n: i64 = t.parse().map_err(|_| Error::DataItem("byte number"))?;
@@ -394,10 +390,7 @@ fn parse_byte_token(tok: &str) -> Result<u8> {
 
 fn parse_i64_token(tok: &str) -> Result<i64> {
     let t = tok.trim();
-    if let Some(rest) = t
-        .strip_prefix("0x")
-        .or_else(|| t.strip_prefix("0X"))
-    {
+    if let Some(rest) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
         i64::from_str_radix(rest, 16).map_err(|_| Error::DataItem("hex int"))
     } else {
         t.parse().map_err(|_| Error::DataItem("int parse"))
@@ -457,8 +450,7 @@ mod tests {
 
     #[test]
     fn sml_binary_hex_and_boolean() {
-        let m = SmlMessage::of(r#"S1F0 <L <B 0x01 0xFF 10> <BOOLEAN T F true false 0x01 0x00> >."#)
-            .unwrap();
+        let m = SmlMessage::of(r#"S1F0 <L <B 0x01 0xFF 10> <BOOLEAN T F true false 0x01 0x00> >."#).unwrap();
         let b = m.secs2();
         assert_eq!(b.size(), 2);
         assert_eq!(b.get_item(&[0]).unwrap().size(), 3);
@@ -472,25 +464,16 @@ mod tests {
 
     #[test]
     fn sml_ascii_hex_escape() {
-        // 0x41 = 'A'
+        // 0x41 即 'A' / 0x41 is 'A'
         let m = SmlMessage::of(r#"S1F0 <A "X" 0x41 "Y">."#).unwrap();
         assert_eq!(m.secs2().get_ascii().unwrap(), "XAY");
     }
 
     #[test]
     fn sml_error_stream_function_period() {
-        assert_eq!(
-            SmlMessage::of("S128F1.").unwrap_err(),
-            Error::StreamOutOfRange
-        );
-        assert_eq!(
-            SmlMessage::of("S1F256.").unwrap_err(),
-            Error::FunctionOutOfRange
-        );
-        assert_eq!(
-            SmlMessage::of("S1F1 W").unwrap_err(),
-            Error::NotFoundEndPeriod
-        );
+        assert_eq!(SmlMessage::of("S128F1.").unwrap_err(), Error::StreamOutOfRange);
+        assert_eq!(SmlMessage::of("S1F256.").unwrap_err(), Error::FunctionOutOfRange);
+        assert_eq!(SmlMessage::of("S1F1 W").unwrap_err(), Error::NotFoundEndPeriod);
     }
 
     #[test]

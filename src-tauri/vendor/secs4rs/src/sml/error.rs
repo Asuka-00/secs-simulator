@@ -1,4 +1,4 @@
-//! SML parse errors.
+//! SML 解析错误 / SML parse errors.
 
 use std::fmt;
 

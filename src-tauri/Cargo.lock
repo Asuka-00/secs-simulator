@@ -2074,6 +2074,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "30d65c71f1ce40ab09135ce117d742b9f8a19ff91a41a8b57ed50bc2de59c427"
 dependencies = [
  "libc",
+ "log",
  "wasi",
  "windows-sys 0.61.2",
 ]
@@ -3047,7 +3048,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "secs-simulator"
-version = "1.5.0"
+version = "1.5.1"
 dependencies = [
  "chrono",
  "if-addrs",
@@ -3067,6 +3068,11 @@ dependencies = [
 [[package]]
 name = "secs4rs"
 version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "mio",
+ "socket2",
+]
 
 [[package]]
 name = "security-framework"

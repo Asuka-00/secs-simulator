@@ -1,32 +1,34 @@
-//! Open/Close lifecycle (`OpenAndCloseable`).
-//!
-//! Source: `Secs4Net.OpenAndCloseable` / `AbstractBaseCommunicator`.
+//! 打开/关闭生命周期。
+//! Open/close lifecycle.
 
-/// Open/close lifecycle parity surface.
+/// 通信器打开/关闭契约。
+/// Communicator open/close contract.
 ///
-/// Implementors may use internal flags; `is_open` ≡ opened ∧ ¬closed.
+/// `is_open` ≡ 已打开且未关闭 / opened ∧ ¬closed.
 pub trait OpenAndCloseable {
-    /// Open the communicator (throws/returns err if already opened or closed).
+    /// 打开通信器（已打开或已关闭则返回错误）。
+    /// Open the communicator (error if already opened or closed).
     fn open(&self) -> Result<(), OpenCloseError>;
 
-    /// True if opened and not yet closed.
+    /// 已打开且尚未关闭 / Opened and not yet closed.
     fn is_open(&self) -> bool;
 
-    /// True if closed (`Dispose` / close completed).
+    /// 已关闭 / Closed.
     fn is_closed(&self) -> bool;
 
-    /// Close / dispose (idempotent).
+    /// 关闭（幂等）/ Close (idempotent).
     fn close(&self);
 }
 
+/// 可区分的打开/关闭失败。
 /// Distinguishable open/close failures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpenCloseError {
-    /// `AlreadyOpenedException`.
+    /// 已经打开 / Already opened.
     AlreadyOpened,
-    /// `AlreadyClosedException`.
+    /// 已经关闭 / Already closed.
     AlreadyClosed,
-    /// Protocol/transport failure during open.
+    /// 打开过程中的协议/传输失败 / Protocol or transport failure during open.
     Failed,
 }
 
@@ -42,7 +44,8 @@ impl std::fmt::Display for OpenCloseError {
 
 impl std::error::Error for OpenCloseError {}
 
-/// Shared opened/closed flags (AbstractBaseCommunicator `_opened` / `_closed`).
+/// 共享的 opened/closed 标志。
+/// Shared opened/closed flags.
 #[derive(Debug, Default)]
 pub struct OpenCloseState {
     opened: std::sync::atomic::AtomicBool,
@@ -57,23 +60,20 @@ impl OpenCloseState {
         }
     }
 
-    /// Mark opened; err if already opened or closed.
+    /// 标记为已打开；若已打开或已关闭则返回错误。
+    /// Mark opened; error if already opened or closed.
     pub fn mark_open(&self) -> Result<(), OpenCloseError> {
         use std::sync::atomic::Ordering::SeqCst;
         if self.closed.load(SeqCst) {
             return Err(OpenCloseError::AlreadyClosed);
         }
-        if self
-            .opened
-            .compare_exchange(false, true, SeqCst, SeqCst)
-            .is_err()
-        {
+        if self.opened.compare_exchange(false, true, SeqCst, SeqCst).is_err() {
             return Err(OpenCloseError::AlreadyOpened);
         }
         Ok(())
     }
 
-    /// Mark closed (idempotent).
+    /// 标记为已关闭（幂等）/ Mark closed (idempotent).
     pub fn mark_closed(&self) {
         use std::sync::atomic::Ordering::SeqCst;
         self.closed.store(true, SeqCst);

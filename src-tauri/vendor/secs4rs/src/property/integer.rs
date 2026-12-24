@@ -1,8 +1,8 @@
-//! Integer reactive property (protocol-path + oracle compute/arithmetic).
+//! 整数响应式属性（协议路径 + 比较/算术计算）。
+//! Integer reactive property (protocol-path + comparative/arithmetic compute).
 //!
-//! Source: `IntegerProperty` / `AbstractIntegerProperty` / `NumberObservable`.
-//! Comparative / arithmetic results are live [`BooleanProperty`] / [`IntegerProperty`]
-//! (idiomatic stand-in for `ComparativeCompution` / `NumberCompution`).
+//! 比较与算术结果是实时更新的 [`BooleanProperty`] / [`IntegerProperty`]。
+//! Comparative / arithmetic results are live [`BooleanProperty`] / [`IntegerProperty`].
 
 use std::time::Duration;
 
@@ -10,41 +10,36 @@ use super::boolean::BooleanProperty;
 use super::cell::{ListenerId, Property, WaitTimeout};
 use super::timeout::TimeUnit;
 
-/// Integer property (`IntegerProperty`).
+/// 整数属性 / Integer property.
 #[derive(Clone)]
 pub struct IntegerProperty {
     inner: Property<i32>,
 }
 
 impl IntegerProperty {
-    /// `IntegerProperty.NewInstance(initial)`.
+    /// 以初值构造 / Construct with initial value.
     pub fn new(initial: i32) -> Self {
         Self {
             inner: Property::new(initial),
         }
     }
 
-    /// `IntValue()`.
+    /// 当前整数值 / Current integer value.
     pub fn int_value(&self) -> i32 {
         self.inner.get()
     }
 
-    /// `Set(value)`.
+    /// 设值 / Set value.
     pub fn set(&self, value: i32) {
         self.inner.set(value);
     }
 
-    /// Block until value equals `expected` (Number wait path used by tests).
+    /// 阻塞直到值等于 `expected` / Block until value equals `expected`.
     pub fn wait_until_equal_to(&self, expected: i32) {
         self.inner.wait_until_equal_to(&expected);
     }
 
-    pub fn wait_until_equal_to_timeout(
-        &self,
-        expected: i32,
-        timeout: i64,
-        unit: TimeUnit,
-    ) -> Result<(), WaitTimeout> {
+    pub fn wait_until_equal_to_timeout(&self, expected: i32, timeout: i64, unit: TimeUnit) -> Result<(), WaitTimeout> {
         self.inner
             .wait_until_equal_to_timeout(&expected, unit.to_std_duration(timeout))
     }
@@ -63,11 +58,7 @@ impl IntegerProperty {
             .wait_until_timeout(|v| *v > threshold, unit.to_std_duration(timeout))
     }
 
-    pub fn wait_until_equal_to_duration(
-        &self,
-        expected: i32,
-        timeout: Duration,
-    ) -> Result<(), WaitTimeout> {
+    pub fn wait_until_equal_to_duration(&self, expected: i32, timeout: Duration) -> Result<(), WaitTimeout> {
         self.inner.wait_until_equal_to_timeout(&expected, timeout)
     }
 
@@ -86,7 +77,7 @@ impl IntegerProperty {
         &self.inner
     }
 
-    /// `ComputeIsEqualTo(n)` — live boolean bound to `value == n`.
+    /// 实时布尔：`value == n` / Live boolean bound to `value == n`.
     pub fn compute_is_equal_to(&self, n: i32) -> BooleanProperty {
         let bp = BooleanProperty::new(self.int_value() == n);
         let bp2 = bp.clone();
@@ -94,7 +85,7 @@ impl IntegerProperty {
         bp
     }
 
-    /// `ComputeIsGreaterThan(n)`.
+    /// 实时布尔：`value > n` / Live boolean bound to `value > n`.
     pub fn compute_is_greater_than(&self, n: i32) -> BooleanProperty {
         let bp = BooleanProperty::new(self.int_value() > n);
         let bp2 = bp.clone();
@@ -102,7 +93,7 @@ impl IntegerProperty {
         bp
     }
 
-    /// `ComputeIsLessThan(n)`.
+    /// 实时布尔：`value < n` / Live boolean bound to `value < n`.
     pub fn compute_is_less_than(&self, n: i32) -> BooleanProperty {
         let bp = BooleanProperty::new(self.int_value() < n);
         let bp2 = bp.clone();
@@ -110,7 +101,7 @@ impl IntegerProperty {
         bp
     }
 
-    /// `Add(other)` — live sum of two integer properties.
+    /// 两个整数属性的实时和 / Live sum of two integer properties.
     pub fn add(&self, other: &IntegerProperty) -> IntegerProperty {
         let sum = IntegerProperty::new(self.int_value().wrapping_add(other.int_value()));
         let sum_a = sum.clone();
@@ -126,7 +117,7 @@ impl IntegerProperty {
         sum
     }
 
-    /// `Subtract(other)` — live difference `self - other`.
+    /// 实时差 `self - other` / Live difference `self - other`.
     pub fn subtract(&self, other: &IntegerProperty) -> IntegerProperty {
         let diff = IntegerProperty::new(self.int_value().wrapping_sub(other.int_value()));
         let diff_a = diff.clone();
@@ -142,7 +133,7 @@ impl IntegerProperty {
         diff
     }
 
-    /// `Negate()` — live `-value`.
+    /// 实时取负 `-value` / Live `-value`.
     pub fn negate(&self) -> IntegerProperty {
         let n = IntegerProperty::new(self.int_value().wrapping_neg());
         let n2 = n.clone();
@@ -159,7 +150,6 @@ mod tests {
 
     #[test]
     fn integer_property_basic() {
-        // Secs4Net.Tests: integer-property-basic
         let p = IntegerProperty::new(7);
         assert_eq!(p.int_value(), 7);
         p.set(42);
@@ -168,7 +158,6 @@ mod tests {
 
     #[test]
     fn integer_wait_until_equal_threaded() {
-        // Secs4Net.Tests: integer-waitUntilEqualTo-threaded (Batch4)
         let p = IntegerProperty::new(0);
         let p2 = p.clone();
         let th = thread::spawn(move || {
@@ -195,7 +184,6 @@ mod tests {
 
     #[test]
     fn number_compute_is_equal_to_reactive() {
-        // Secs4Net.Tests: number-compute-isEqualTo-reactive
         let p = IntegerProperty::new(5);
         let eq = p.compute_is_equal_to(5);
         assert!(eq.boolean_value(), "5==5");
@@ -207,7 +195,6 @@ mod tests {
 
     #[test]
     fn number_compute_is_greater_than_reactive() {
-        // Secs4Net.Tests: number-compute-isGreaterThan-reactive
         let p = IntegerProperty::new(3);
         let gt = p.compute_is_greater_than(5);
         assert!(!gt.boolean_value());
@@ -217,7 +204,6 @@ mod tests {
 
     #[test]
     fn number_arithmetic_sum_reactive() {
-        // Secs4Net.Tests: number-arithmetic-sum-reactive
         let a = IntegerProperty::new(2);
         let b = IntegerProperty::new(3);
         let sum = a.add(&b);
@@ -230,13 +216,12 @@ mod tests {
 
     #[test]
     fn number_arithmetic_subtract_negate() {
-        // Secs4Net.Tests: number-arithmetic-subtract-negate
         let a = IntegerProperty::new(10);
         let b = IntegerProperty::new(4);
         assert_eq!(a.subtract(&b).int_value(), 6);
         assert_eq!(a.negate().int_value(), -10);
         a.set(7);
-        // negate is live
+        // negate 是实时绑定 / negate is live
         let neg = a.negate();
         assert_eq!(neg.int_value(), -7);
         a.set(3);

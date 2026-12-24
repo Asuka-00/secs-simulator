@@ -1,17 +1,20 @@
-//! Minimal reactive property core (protocol-path + oracle compute).
+//! 最小响应式属性核心：取值/赋值、变更监听与计算派生。
+//! Minimal reactive property core: get/set, change listeners, and derived computes.
 //!
-//! ## Covered
-//! - [`Property`] cell: get/set, change listeners, `wait_until` (+ timeout)
+//! ## 覆盖 / Covered
+//! - [`Property`] 单元：get/set、变更监听、`wait_until`（含超时）
+//!   [`Property`] cell: get/set, change listeners, `wait_until` (+ timeout)
 //! - [`BooleanProperty`] / [`ObjectProperty`] / [`IntegerProperty`] / [`StringProperty`]
 //! - [`FloatProperty`] / [`DoubleProperty`]
 //! - [`ListProperty`] / [`SetProperty`] / [`MapProperty`]
-//! - Compute stand-ins: equal/gt/size/contains/sum/negate/is_null/to_upper…
-//! - [`TimeoutAndUnit`] / [`TimeoutProperty`]: float seconds → milliseconds parity
+//! - 计算派生：equal/gt/size/contains/sum/negate/is_null/to_upper…
+//!   Compute stand-ins: equal/gt/size/contains/sum/negate/is_null/to_upper…
+//! - [`TimeoutAndUnit`] / [`TimeoutProperty`]：float 秒转为毫秒
+//!   [`TimeoutAndUnit`] / [`TimeoutProperty`]: float seconds → milliseconds
 //!
-//! ## Deferred
-//! Full multi-operand LogicalCompution graph (when protocol needs it).
-//!
-//! Source: `Secs4Net.Local.Property` (behavior), not 1:1 type graph.
+//! ## 暂缓 / Deferred
+//! 完整多操作数逻辑计算图（协议真正需要时再补）。
+//! Full multi-operand logical computation graph (when the protocol needs it).
 
 mod boolean;
 mod cell;

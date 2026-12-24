@@ -1,11 +1,10 @@
-//! HSMS select / deselect / reject status codes.
-//!
-//! Source: `HsmsMessageSelectStatus`, `HsmsMessageDeselectStatus`, `HsmsMessageRejectReason`.
+//! HSMS Select / Deselect / REJECT 状态码。
+//! HSMS Select / Deselect / REJECT status codes.
 
 use super::message::HsmsMessage;
 use super::message_type::HsmsMessageType;
 
-/// SELECT.rsp status byte.
+/// SELECT.rsp 状态字节 / SELECT.rsp status byte.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SelectStatus {
     NotSelectRsp,
@@ -33,7 +32,8 @@ impl SelectStatus {
         }
     }
 
-    /// Lookup by status byte (skips NotSelectRsp/Unknown sentinels).
+    /// 按状态字节查找（跳过 NotSelectRsp / Unknown 哨兵）。
+    /// Lookup by status byte (skips NotSelectRsp / Unknown sentinels).
     pub fn from_code(b: u8) -> Self {
         for s in [
             Self::Success,
@@ -51,6 +51,7 @@ impl SelectStatus {
         Self::Unknown
     }
 
+    /// 从报文：SELECT_RSP → byte[3]；否则 NotSelectRsp。
     /// From message: SELECT_RSP → byte[3]; else NotSelectRsp.
     pub fn from_message(msg: &HsmsMessage) -> Self {
         if msg.message_type() == HsmsMessageType::SelectRsp {
@@ -61,7 +62,7 @@ impl SelectStatus {
     }
 }
 
-/// DESELECT.rsp status byte.
+/// DESELECT.rsp 状态字节 / DESELECT.rsp status byte.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DeselectStatus {
     NotDeselectRsp,
@@ -99,7 +100,7 @@ impl DeselectStatus {
     }
 }
 
-/// REJECT.req reason byte.
+/// REJECT.req 原因字节 / REJECT.req reason byte.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RejectReason {
     NotRejectReq,
@@ -121,13 +122,12 @@ impl RejectReason {
         }
     }
 
-    /// Lookup by byte; skips Unknown (0xFF) so NotRejectReq matches 0xFF first if listed…
-    /// Parity with C#: skip only UNKNOWN; NOT_REJECT_REQ also 0xFF is checked first in values array
-    /// order: NOT_REJECT_REQ, UNKNOWN, … — after skip UNKNOWN, NOT_REJECT_REQ matches 0xFF.
+    /// 按字节查找；跳过 Unknown（0xFF），使 NotRejectReq 先匹配 0xFF。
+    /// Lookup by byte; skips Unknown (0xFF) so NotRejectReq matches 0xFF first.
     pub fn from_code(b: u8) -> Self {
         for r in [
             Self::NotRejectReq,
-            // Unknown skipped in C# loop
+            // 循环中跳过 Unknown / Unknown skipped in the loop
             Self::NotSupportTypeS,
             Self::NotSupportTypeP,
             Self::TransactionNotOpen,

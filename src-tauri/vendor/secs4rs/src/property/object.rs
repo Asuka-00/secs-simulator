@@ -1,8 +1,10 @@
+//! 对象（泛型）响应式属性。
 //! Object (generic) reactive property.
 //!
-//! Source: `ObjectProperty<T>` / `AbstractObjectProperty<T>` —
-//! get/set + wait-until-equal (constant ref path used by protocol/tests).
-//! `ComputeIsNull` for nullable refs → `ObjectProperty<Option<T>>`.
+//! get/set + 等到相等（协议/测试用的常量引用路径）。
+//! get/set + wait-until-equal (constant-ref path used by protocol/tests).
+//! 可空引用用 `ObjectProperty<Option<T>>`，并提供 `compute_is_null`。
+//! `compute_is_null` for nullable refs → `ObjectProperty<Option<T>>`.
 
 use std::time::Duration;
 
@@ -10,9 +12,11 @@ use super::boolean::BooleanProperty;
 use super::cell::{ListenerId, Property, WaitTimeout};
 use super::timeout::TimeUnit;
 
-/// Object property (`ObjectProperty<T>`).
+/// 对象属性。
+/// Object property.
 ///
-/// For nullable refs from Java/C#, use `ObjectProperty<Option<T>>`.
+/// 可空引用请用 `ObjectProperty<Option<T>>`。
+/// For nullable refs, use `ObjectProperty<Option<T>>`.
 #[derive(Clone)]
 pub struct ObjectProperty<T> {
     inner: Property<T>,
@@ -22,45 +26,36 @@ impl<T> ObjectProperty<T>
 where
     T: Clone + PartialEq + Send + 'static,
 {
-    /// `ObjectProperty.NewInstance(initial)`.
+    /// 以初值构造 / Construct with initial value.
     pub fn new(initial: T) -> Self {
         Self {
             inner: Property::new(initial),
         }
     }
 
-    /// `Get()`.
+    /// 当前值 / Current value.
     pub fn get(&self) -> T {
         self.inner.get()
     }
 
-    /// `Set(value)`.
+    /// 设值 / Set value.
     pub fn set(&self, value: T) {
         self.inner.set(value);
     }
 
-    /// `WaitUntilEqualTo(ref)` — constant-ref path.
+    /// 等到值等于 `expected`（常量引用路径） / Wait until equal to `expected` (constant-ref path).
     pub fn wait_until_equal_to(&self, expected: &T) {
         self.inner.wait_until_equal_to(expected);
     }
 
-    /// Timed equal wait (`timeout` + `TimeUnit`).
-    pub fn wait_until_equal_to_timeout(
-        &self,
-        expected: &T,
-        timeout: i64,
-        unit: TimeUnit,
-    ) -> Result<(), WaitTimeout> {
+    /// 限时等到相等（`timeout` + `TimeUnit`） / Timed equal wait (`timeout` + `TimeUnit`).
+    pub fn wait_until_equal_to_timeout(&self, expected: &T, timeout: i64, unit: TimeUnit) -> Result<(), WaitTimeout> {
         self.inner
             .wait_until_equal_to_timeout(expected, unit.to_std_duration(timeout))
     }
 
-    /// Duration convenience.
-    pub fn wait_until_equal_to_duration(
-        &self,
-        expected: &T,
-        timeout: Duration,
-    ) -> Result<(), WaitTimeout> {
+    /// 用 [`Duration`] 限时等到相等 / Duration convenience for timed equal wait.
+    pub fn wait_until_equal_to_duration(&self, expected: &T, timeout: Duration) -> Result<(), WaitTimeout> {
         self.inner.wait_until_equal_to_timeout(expected, timeout)
     }
 
@@ -84,14 +79,13 @@ impl<T> ObjectProperty<Option<T>>
 where
     T: Clone + PartialEq + Send + 'static,
 {
-    /// `IsNull()` — true when value is `None`.
+    /// 值为 `None` 时为 true / True when value is `None`.
     pub fn is_null(&self) -> bool {
         self.get().is_none()
     }
 
-    /// `ComputeIsNull()` — live `BooleanProperty` bound to nullness.
-    ///
-    /// Idiomatic stand-in for `BooleanCompution`: updates when the object changes.
+    /// 实时布尔：是否为 `None`。对象变化时更新。
+    /// Live `BooleanProperty` bound to nullness; updates when the object changes.
     pub fn compute_is_null(&self) -> BooleanProperty {
         let bp = BooleanProperty::new(self.is_null());
         let bp2 = bp.clone();
@@ -110,7 +104,6 @@ mod tests {
 
     #[test]
     fn object_wait_until_equal_to_threaded() {
-        // Secs4Net.Tests: object-waitUntilEqualTo-threaded
         let op = ObjectProperty::new(String::from("init"));
         let op2 = op.clone();
         let th = thread::spawn(move || {
@@ -124,8 +117,6 @@ mod tests {
 
     #[test]
     fn object_compute_isnull() {
-        // Secs4Net.Tests: object-compute-isnull
-        // C# null → Option::None
         let op: ObjectProperty<Option<String>> = ObjectProperty::new(None);
         let is_null = op.compute_is_null();
         assert!(is_null.boolean_value());

@@ -1,32 +1,34 @@
+//! HSMS 报文透传观察者（try-send / sended / receive）。
 //! HSMS message pass-through observers (try-send / sended / receive).
 //!
-//! Source: `AbstractHsmsMessagePassThroughObserverFacade` —
-//! `PutToTrySend` / `PutToSended` / `PutToReceive`.
-//! Idiomatic: sync listener list (no ExecutorService queue); invoke on caller thread.
+//! `PutToTrySend` / `PutToSended` / `PutToReceive`。
+//! 同步监听列表，在调用线程上触发。
+//! Sync listener list; invoke on the caller thread.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 
 use super::message::HsmsMessage;
 use crate::property::ListenerId;
 
 type Listener = Arc<dyn Fn(&HsmsMessage) + Send + Sync + 'static>;
 
+/// 三路 HSMS 报文透传（`HsmsMessagePassThroughObservable`）。
 /// Three-way HSMS message pass-through (`HsmsMessagePassThroughObservable`).
 #[derive(Default)]
 pub struct HsmsPassThrough {
-    try_send: Mutex<Vec<(ListenerId, Listener)>>,
-    sended: Mutex<Vec<(ListenerId, Listener)>>,
-    receive: Mutex<Vec<(ListenerId, Listener)>>,
+    try_send: RwLock<Arc<[(ListenerId, Listener)]>>,
+    sended: RwLock<Arc<[(ListenerId, Listener)]>>,
+    receive: RwLock<Arc<[(ListenerId, Listener)]>>,
     next_id: AtomicU64,
 }
 
 impl HsmsPassThrough {
     pub fn new() -> Self {
         Self {
-            try_send: Mutex::new(Vec::new()),
-            sended: Mutex::new(Vec::new()),
-            receive: Mutex::new(Vec::new()),
+            try_send: RwLock::new(Arc::from([])),
+            sended: RwLock::new(Arc::from([])),
+            receive: RwLock::new(Arc::from([])),
             next_id: AtomicU64::new(1),
         }
     }
@@ -35,35 +37,35 @@ impl HsmsPassThrough {
         ListenerId::from_raw(self.next_id.fetch_add(1, Ordering::SeqCst))
     }
 
-    fn add(
-        list: &Mutex<Vec<(ListenerId, Listener)>>,
-        id: ListenerId,
-        f: Listener,
-    ) -> bool {
-        list.lock().expect("pass-through listeners").push((id, f));
+    fn add(list: &RwLock<Arc<[(ListenerId, Listener)]>>, id: ListenerId, f: Listener) -> bool {
+        let mut current = list.write().expect("pass-through listeners");
+        let mut next = Vec::with_capacity(current.len() + 1);
+        next.extend(current.iter().cloned());
+        next.push((id, f));
+        *current = Arc::from(next);
         true
     }
 
-    fn remove(list: &Mutex<Vec<(ListenerId, Listener)>>, id: ListenerId) -> bool {
-        let mut g = list.lock().expect("pass-through listeners");
-        let before = g.len();
-        g.retain(|(i, _)| *i != id);
-        g.len() < before
+    fn remove(list: &RwLock<Arc<[(ListenerId, Listener)]>>, id: ListenerId) -> bool {
+        let mut current = list.write().expect("pass-through listeners");
+        let Some(index) = current.iter().position(|(listener_id, _)| *listener_id == id) else {
+            return false;
+        };
+        let mut next = Vec::with_capacity(current.len() - 1);
+        next.extend(current[..index].iter().cloned());
+        next.extend(current[index + 1..].iter().cloned());
+        *current = Arc::from(next);
+        true
     }
 
-    fn fire(list: &Mutex<Vec<(ListenerId, Listener)>>, msg: &HsmsMessage) {
-        let snap: Vec<Listener> = list
-            .lock()
-            .expect("pass-through listeners")
-            .iter()
-            .map(|(_, l)| Arc::clone(l))
-            .collect();
-        for l in snap {
+    fn fire(list: &RwLock<Arc<[(ListenerId, Listener)]>>, msg: &HsmsMessage) {
+        let snap = Arc::clone(&*list.read().expect("pass-through listeners"));
+        for (_, l) in snap.iter() {
             l(msg);
         }
     }
 
-    /// `AddTrySendHsmsMessagePassThroughListener`.
+    /// 添加 try-send 透传监听 / Add try-send pass-through listener.
     pub fn add_try_send<F>(&self, f: F) -> ListenerId
     where
         F: Fn(&HsmsMessage) + Send + Sync + 'static,
@@ -73,12 +75,12 @@ impl HsmsPassThrough {
         id
     }
 
-    /// `RemoveTrySendHsmsMessagePassThroughListener`.
+    /// 移除 try-send 透传监听 / Remove try-send pass-through listener.
     pub fn remove_try_send(&self, id: ListenerId) -> bool {
         Self::remove(&self.try_send, id)
     }
 
-    /// `AddSendedHsmsMessagePassThroughListener`.
+    /// 添加 sended 透传监听 / Add sended pass-through listener.
     pub fn add_sended<F>(&self, f: F) -> ListenerId
     where
         F: Fn(&HsmsMessage) + Send + Sync + 'static,
@@ -92,7 +94,7 @@ impl HsmsPassThrough {
         Self::remove(&self.sended, id)
     }
 
-    /// `AddReceiveHsmsMessagePassThroughListener`.
+    /// 添加 receive 透传监听 / Add receive pass-through listener.
     pub fn add_receive<F>(&self, f: F) -> ListenerId
     where
         F: Fn(&HsmsMessage) + Send + Sync + 'static,
@@ -106,17 +108,17 @@ impl HsmsPassThrough {
         Self::remove(&self.receive, id)
     }
 
-    /// `PutToTrySendHsmsMessage`.
+    /// 投递 try-send / Put to try-send.
     pub fn put_try_send(&self, msg: &HsmsMessage) {
         Self::fire(&self.try_send, msg);
     }
 
-    /// `PutToSendedHsmsMessage`.
+    /// 投递 sended / Put to sended.
     pub fn put_sended(&self, msg: &HsmsMessage) {
         Self::fire(&self.sended, msg);
     }
 
-    /// `PutToReceiveHsmsMessage`.
+    /// 投递 receive / Put to receive.
     pub fn put_receive(&self, msg: &HsmsMessage) {
         Self::fire(&self.receive, msg);
     }

@@ -1,6 +1,7 @@
+//! HSMS TCP 线上组帧：4 字节大端长度 + 10 字节头 + SECS-II 体。
 //! HSMS TCP wire framing: 4-byte BE length + 10-byte header + SECS-II body.
 //!
-//! Source: `AbstractHsmsAsynchronousSocketChannelFacade` send/receive loops.
+//! 长度字段 = 头(10) + 体字节（不含 4 个长度八位组）。
 //! Length field = header(10) + body bytes (not including the 4 length octets).
 
 use crate::secs2::Secs2;
@@ -8,30 +9,38 @@ use crate::secs2::Secs2;
 use super::error::{Error, Result};
 use super::message::HsmsMessage;
 
-/// Encode message to HSMS wire bytes (one complete frame).
+/// 将报文编码为 HSMS 线上字节（一完整帧）/ Encode message to HSMS wire bytes (one complete frame).
 pub fn encode_frame(msg: &HsmsMessage) -> Result<Vec<u8>> {
     let header = msg.header10_bytes();
-    let body_wire = body_wire_bytes(msg);
-    let len = 10u32
-        .checked_add(body_wire.len() as u32)
+    let body_len = if matches!(msg.secs2(), Secs2::Empty) {
+        0
+    } else {
+        msg.secs2().encoded_len()
+    };
+    let len = 10usize
+        .checked_add(body_len)
         .ok_or(Error::Protocol("length overflow"))?;
     if len < 10 {
         return Err(Error::LengthBytesLowerThanTen);
     }
+    // 控制报文必须仅含头（length == 10）。
     // Control messages must be header-only (length == 10).
     if !msg.is_data_message() && len != 10 {
         return Err(Error::ControlMessageLengthGreaterThanTen);
     }
 
-    let mut out = Vec::with_capacity(4 + len as usize);
-    out.extend_from_slice(&len.to_be_bytes());
+    let len_u32 = u32::try_from(len).map_err(|_| Error::Protocol("length overflow"))?;
+    let mut out = Vec::with_capacity(4 + len);
+    out.extend_from_slice(&len_u32.to_be_bytes());
     out.extend_from_slice(&header);
-    out.extend_from_slice(&body_wire);
+    if body_len != 0 {
+        msg.secs2().encode_into(&mut out);
+    }
     Ok(out)
 }
 
-/// Decode one complete frame from `buf` (must contain full message).
-/// Returns `(message, bytes_consumed)`.
+/// 从 `buf` 解码一完整帧（须含整条报文）。返回 `(报文, 消耗字节数)`。
+/// Decode one complete frame from `buf` (must contain full message). Returns `(message, bytes_consumed)`.
 pub fn decode_frame(buf: &[u8]) -> Result<(HsmsMessage, usize)> {
     if buf.len() < 4 {
         return Err(Error::Truncated);
@@ -60,6 +69,7 @@ pub fn decode_frame(buf: &[u8]) -> Result<(HsmsMessage, usize)> {
     Ok((msg, total))
 }
 
+/// 用预先拆分的长度 / 头 / 体解码（套接字接收路径形态）。
 /// Decode using pre-split length / header / body (socket receive path shape).
 pub fn build_from_parts(header10: &[u8], body_chunks: &[Vec<u8>]) -> Result<HsmsMessage> {
     let body = if body_chunks.is_empty() || body_chunks.iter().all(|c| c.is_empty()) {
@@ -76,25 +86,13 @@ pub fn build_from_parts(header10: &[u8], body_chunks: &[Vec<u8>]) -> Result<Hsms
     Ok(msg)
 }
 
-fn body_wire_bytes(msg: &HsmsMessage) -> Vec<u8> {
-    if matches!(msg.secs2(), Secs2::Empty) {
-        return Vec::new();
-    }
-    // Flatten SECS-II get_bytes_list (same as C# send path with chunked body).
-    msg.secs2()
-        .get_bytes_list(1024)
-        .into_iter()
-        .flatten()
-        .collect()
-}
-
 impl HsmsMessage {
-    /// Encode this message as a single HSMS TCP frame.
+    /// 将本报文编码为单帧 HSMS TCP / Encode this message as a single HSMS TCP frame.
     pub fn to_wire(&self) -> Result<Vec<u8>> {
         encode_frame(self)
     }
 
-    /// Parse one HSMS frame from a complete buffer.
+    /// 从完整缓冲解析一帧 HSMS / Parse one HSMS frame from a complete buffer.
     pub fn from_wire(buf: &[u8]) -> Result<Self> {
         decode_frame(buf).map(|(m, _)| m)
     }
@@ -113,7 +111,7 @@ mod tests {
         let header = [0xFF, 0xFF, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01];
         let m = HsmsMessage::of(&header).unwrap();
         let w = m.to_wire().unwrap();
-        // length=10 BE + 10 header
+        // length=10 大端 + 10 字节头 / length=10 BE + 10 header
         assert_eq!(w.len(), 14);
         assert_eq!(&w[0..4], &[0, 0, 0, 10]);
         assert_eq!(&w[4..14], &header);
@@ -137,14 +135,8 @@ mod tests {
 
     #[test]
     fn data_message_with_body_roundtrip() {
-        let header = [
-            0x00, 0x0A, 0x81, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05,
-        ];
-        let body = Secs2::list([
-            Secs2::ascii("ABC").unwrap(),
-            Secs2::int4([1, 2, 3]).unwrap(),
-        ])
-        .unwrap();
+        let header = [0x00, 0x0A, 0x81, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05];
+        let body = Secs2::list([Secs2::ascii("ABC").unwrap(), Secs2::int4([1, 2, 3]).unwrap()]).unwrap();
         let m = HsmsMessage::of_with_body(&header, body).unwrap();
         let w = m.to_wire().unwrap();
         let msg_len = u32::from_be_bytes([w[0], w[1], w[2], w[3]]) as usize;
@@ -163,10 +155,7 @@ mod tests {
     #[test]
     fn length_below_ten_rejected() {
         let bad = [0u8, 0, 0, 5, 0, 0, 0, 0, 0];
-        assert_eq!(
-            HsmsMessage::from_wire(&bad),
-            Err(Error::LengthBytesLowerThanTen)
-        );
+        assert_eq!(HsmsMessage::from_wire(&bad), Err(Error::LengthBytesLowerThanTen));
     }
 
     #[test]
@@ -174,10 +163,7 @@ mod tests {
         let header = [0xFF, 0xFF, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01];
         let m = HsmsMessage::of(&header).unwrap();
         let w = m.to_wire().unwrap();
-        assert_eq!(
-            HsmsMessage::from_wire(&w[..10]),
-            Err(Error::Truncated)
-        );
+        assert_eq!(HsmsMessage::from_wire(&w[..10]), Err(Error::Truncated));
     }
 
     #[test]

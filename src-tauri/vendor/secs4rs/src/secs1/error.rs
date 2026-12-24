@@ -1,3 +1,4 @@
+//! SECS-I 错误种类。
 //! SECS-I error kinds.
 
 use std::fmt;
@@ -8,35 +9,35 @@ pub enum Error {
     EmptyBlockList,
     TooBigMessageBody,
     InvalidBlocks,
-    /// Length byte outside 10..=254.
+    /// 长度字节不在 10..=254。 / Length byte outside 10..=254.
     IllegalLengthByte(i32),
-    /// Checksum failed after full frame read.
+    /// 整帧读完后 checksum 失败。 / Checksum failed after full frame read.
     ChecksumMismatch,
-    /// Peer closed during read.
+    /// 读过程中对端关闭。 / Peer closed during read.
     DetectTerminate,
-    /// T2 timeout (EOT/ACK/length).
+    /// T2 超时（EOT/ACK/length）。 / T2 timeout (EOT/ACK/length).
     TimeoutT2,
-    /// T1 timeout (inter-character within block).
+    /// T1 超时（块内字符间隔）。 / T1 timeout (inter-character within block).
     TimeoutT1,
-    /// T4 timeout (inter-block: next ENQ).
+    /// T4 超时（块间：下一 ENQ）。 / T4 timeout (inter-block: next ENQ).
     TimeoutT4,
-    /// Expected ACK, got other byte.
+    /// 期望 ACK，收到其他字节。 / Expected ACK, got other byte.
     NotReceiveAck(u8),
-    /// Expected EOT, got other byte.
+    /// 期望 EOT，收到其他字节。 / Expected EOT, got other byte.
     NotReceiveEot(u8),
-    /// After intermediate block, next control byte was not ENQ.
+    /// 中间块之后，下一控制字节不是 ENQ。 / After intermediate block, next control byte was not ENQ.
     NotReceiveNextBlockEnq(u8),
-    /// ENQ/EOT/ACK retries exhausted.
+    /// ENQ/EOT/ACK 重试耗尽。 / ENQ/EOT/ACK retries exhausted.
     RetryOver,
-    /// Slave yielded: peer ENQ arrived while waiting for EOT.
+    /// Slave 让出：等待 EOT 时对端发来 ENQ。 / Slave yielded: peer ENQ arrived while waiting for EOT.
     PeerEnq,
-    /// T3 timeout waiting for reply (W-bit).
+    /// 等待应答超时 T3（W-bit）。 / T3 timeout waiting for reply (W-bit).
     TimeoutT3,
-    /// Circuit / channel shut down.
+    /// Circuit / 通道已关闭。 / Circuit / channel shut down.
     ChannelShutdown,
-    /// I/O error.
+    /// I/O 错误。 / I/O error.
     Io(String),
-    /// Protocol violation.
+    /// 协议违规。 / Protocol violation.
     Protocol(&'static str),
     Secs2(crate::secs2::Error),
 }
@@ -74,9 +75,7 @@ impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
         if e.kind() == std::io::ErrorKind::UnexpectedEof {
             Self::DetectTerminate
-        } else if e.kind() == std::io::ErrorKind::TimedOut
-            || e.kind() == std::io::ErrorKind::WouldBlock
-        {
+        } else if e.kind() == std::io::ErrorKind::TimedOut || e.kind() == std::io::ErrorKind::WouldBlock {
             Self::Io(format!("timeout: {e}"))
         } else {
             Self::Io(e.to_string())

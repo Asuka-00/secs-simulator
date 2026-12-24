@@ -1,7 +1,5 @@
+//! SECS-I circuit：字节队列 + 发送完成 + T3 事务表。
 //! SECS-I circuit: byte queue + send completion + T3 transaction map.
-//!
-//! Source: `AbstractSecs1CircuitFacade` (idiomatic queue/thread shape).
-//! Full log observers / device-id filter deferred.
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
@@ -17,21 +15,23 @@ use super::error::{Error, Result};
 use super::message::Secs1Message;
 use super::wire_io::{ACK, ENQ, EOT, NAK};
 
-/// Runtime timeouts / role for one circuit session.
+/// 一次 circuit 会话的运行时超时 / 角色。 / Runtime timeouts / role for one circuit session.
 #[derive(Debug, Clone)]
 pub struct Secs1CircuitConfig {
+    /// 块体内字符间隔超时（SEMI T1，默认 1s）。
     /// Inter-character timeout within a block body (SEMI T1, default 1s).
     pub t1: Duration,
+    /// 协议握手 / EOT 后首个 length 字节（SEMI T2，默认 15s）。
     /// Protocol handshake / first length byte after EOT (SEMI T2, default 15s).
     pub t2: Duration,
     pub t3: Duration,
     pub t4: Duration,
     pub is_master: bool,
     pub retry: u32,
-    /// Local Device-ID (for block filter).
+    /// 本端 Device-ID（用于块过滤）。 / Local Device-ID (for block filter).
     pub device_id: i32,
-    /// When true, drop blocks whose Device-ID ≠ `device_id` after ACK
-    /// (`IsCheckMessageBlockDeviceId`, default true).
+    /// 为 true 时，ACK 后丢弃 Device-ID ≠ `device_id` 的块（默认 true）。
+    /// When true, drop blocks whose Device-ID ≠ `device_id` after ACK (default true).
     pub check_block_device_id: bool,
 }
 
@@ -52,10 +52,7 @@ impl Default for Secs1CircuitConfig {
 
 fn system_bytes_key_msg(msg: &Secs1Message) -> i32 {
     let bs = msg.header10_bytes();
-    (i32::from(bs[6]) << 24)
-        | (i32::from(bs[7]) << 16)
-        | (i32::from(bs[8]) << 8)
-        | i32::from(bs[9])
+    (i32::from(bs[6]) << 24) | (i32::from(bs[7]) << 16) | (i32::from(bs[8]) << 8) | i32::from(bs[9])
 }
 
 fn system_bytes_key_block(block: &Secs1MessageBlock) -> i32 {
@@ -63,10 +60,7 @@ fn system_bytes_key_block(block: &Secs1MessageBlock) -> i32 {
     if bs.len() < 11 {
         return 0;
     }
-    (i32::from(bs[7]) << 24)
-        | (i32::from(bs[8]) << 16)
-        | (i32::from(bs[9]) << 8)
-        | i32::from(bs[10])
+    (i32::from(bs[7]) << 24) | (i32::from(bs[8]) << 16) | (i32::from(bs[9]) << 8) | i32::from(bs[10])
 }
 
 struct BlockPack {
@@ -139,6 +133,8 @@ impl ByteMsgQueue {
         self.cv.notify_all();
     }
 
+    /// 入队出站 pack。队列已关闭则返回 `false`
+    /// （调用方须使发送槽失败——已登记的发送不可静默丢弃）。
     /// Enqueue outbound pack. Returns `false` if the queue is already closed
     /// (caller must fail the send slot — never drop a registered send silently).
     fn put_message(&self, pack: BlockPack) -> bool {
@@ -154,12 +150,13 @@ impl ByteMsgQueue {
     fn close(&self) {
         let mut g = self.inner.lock().expect("queue");
         g.closed = true;
+        // 丢弃未发送 pack——发送管理器在 `Secs1Circuit::close` 中另行失败。
         // Drop unsent packs — send managers are failed separately in `Secs1Circuit::close`.
         g.msgs.clear();
         self.cv.notify_all();
     }
 
-    /// Outgoing messages take priority over received bytes.
+    /// 出站报文优先于已收字节。 / Outgoing messages take priority over received bytes.
     fn take_byte_or_msg(&self) -> Result<ByteOrMsg> {
         let mut g = self.inner.lock().expect("queue");
         loop {
@@ -190,10 +187,7 @@ impl ByteMsgQueue {
             if now >= deadline {
                 return None;
             }
-            let (ng, _) = self
-                .cv
-                .wait_timeout(g, deadline - now)
-                .expect("queue wait_timeout");
+            let (ng, _) = self.cv.wait_timeout(g, deadline - now).expect("queue wait_timeout");
             g = ng;
         }
     }
@@ -227,8 +221,11 @@ struct SendSlot {
     err: Option<Error>,
 }
 
+/// A slot plus the condvar its waiter blocks on.
+type Waitable<T> = Arc<(Mutex<T>, Condvar)>;
+
 struct SendManager {
-    map: Mutex<HashMap<i32, Arc<(Mutex<SendSlot>, Condvar)>>>,
+    map: Mutex<HashMap<i32, Waitable<SendSlot>>>,
 }
 
 impl SendManager {
@@ -264,6 +261,7 @@ impl SendManager {
         }
     }
 
+    /// 使所有未完成发送等待失败（关闭 / 通道死亡）。
     /// Fail every outstanding send waiter (close / channel death).
     fn fail_all(&self, e: Error) {
         let map = self.map.lock().expect("send map");
@@ -293,12 +291,12 @@ impl SendManager {
 struct ReplySlot {
     reply: Option<Secs1Message>,
     timer_reset: bool,
-    /// Circuit closed while waiting for reply.
+    /// 等待应答时 circuit 已关闭。 / Circuit closed while waiting for reply.
     closed: bool,
 }
 
 struct TransManager {
-    map: Mutex<HashMap<i32, Arc<(Mutex<ReplySlot>, Condvar)>>>,
+    map: Mutex<HashMap<i32, Waitable<ReplySlot>>>,
 }
 
 impl TransManager {
@@ -325,6 +323,7 @@ impl TransManager {
         self.map.lock().expect("trans map").remove(&key);
     }
 
+    /// key 匹配未决事务则投递应答，否则作为主发返回。
     /// Deliver reply if key matches a pending transaction; else return as primary.
     fn put(&self, msg: Secs1Message) -> Option<Secs1Message> {
         let key = system_bytes_key_msg(&msg);
@@ -351,6 +350,7 @@ impl TransManager {
         }
     }
 
+    /// 使所有未完成 T3 等待失败（关闭 / 通道死亡）。
     /// Fail every outstanding T3 waiter (close / channel death).
     fn fail_all(&self) {
         let map = self.map.lock().expect("trans map");
@@ -361,10 +361,7 @@ impl TransManager {
         }
     }
 
-    fn wait_reply(
-        slot: &Arc<(Mutex<ReplySlot>, Condvar)>,
-        t3: Duration,
-    ) -> Result<Secs1Message> {
+    fn wait_reply(slot: &Arc<(Mutex<ReplySlot>, Condvar)>, t3: Duration) -> Result<Secs1Message> {
         let mut g = slot.0.lock().expect("reply slot");
         if let Some(r) = g.reply.take() {
             return Ok(r);
@@ -372,6 +369,7 @@ impl TransManager {
         if g.closed {
             return Err(Error::ChannelShutdown);
         }
+        // 绝对截止：多块 `timer_reset` 会重启 T3；伪唤醒不会。
         // Absolute deadline: multi-block `timer_reset` restarts T3; spurious wakes do not.
         let mut deadline = Instant::now() + t3;
         loop {
@@ -398,35 +396,39 @@ impl TransManager {
                 g.timer_reset = false;
                 deadline = Instant::now() + t3;
             }
+            // 伪唤醒或部分超时：继续等到绝对截止。
             // Spurious wake or partial timeout: keep waiting until absolute deadline.
         }
     }
 }
 
+/// 一条已挂接的 TCP 通道（多 accept 路径）：写半边 + 用于移除的 id。
 /// One attached TCP channel (multi-accept path): write half + id for removal.
 struct ChannelWriter {
     id: u64,
     stream: TcpStream,
 }
 
+/// 已连接的 SECS-I circuit 会话（读线程 + 协议循环 + T3 表）。
 /// Connected SECS-I circuit session (reader + protocol loop + T3 map).
 ///
+/// 单流：[`Self::start`]。多通道接收：[`Self::start_multi`] + [`Self::attach_channel`]。
 /// Single-stream: [`Self::start`]. Multi-channel receiver: [`Self::start_multi`]
-/// + [`Self::attach_channel`] (parity: C# `AddChannel` / concurrent `HandleAccepted`).
+/// + [`Self::attach_channel`].
 pub struct Secs1Circuit {
     queue: Arc<ByteMsgQueue>,
     send_mgr: Arc<SendManager>,
     trans_mgr: Arc<TransManager>,
-    /// Outbound channels; send uses index 0 (`GetChannel` → first).
+    /// 出站通道；发送使用下标 0。 / Outbound channels; send uses index 0.
     writers: Mutex<Vec<ChannelWriter>>,
     config: Secs1CircuitConfig,
     primary_tx: Mutex<Option<Sender<Secs1Message>>>,
     primary_rx: Mutex<Receiver<Secs1Message>>,
     shutdown: Arc<AtomicBool>,
+    /// circuit 循环仍在运行（队列致命关闭或 close() 后为 false）。
     /// True while circuit loop is running (false after fatal queue close or close()).
     alive: Arc<AtomicBool>,
-    /// Multi-accept: do not close the byte queue when a single reader exits.
-    multi: bool,
+    /// 已挂接通道数（多通道路径 / 单通道 start 之后）。
     /// Attached channel count (multi path / single after start).
     channel_count: AtomicUsize,
     next_channel_id: AtomicU64,
@@ -443,13 +445,14 @@ impl Secs1Circuit {
                     break;
                 }
             }
+            // 队列关闭 / 协议致命退出：对等待方等同对端断开。
             // Queue closed / fatal protocol exit: same as peer drop for waiters.
             circuit_self.fail_pending_waiters();
         });
         *this.circuit.lock().expect("circuit handle") = Some(circuit);
     }
 
-    fn new_shell(config: Secs1CircuitConfig, multi: bool) -> Arc<Self> {
+    fn new_shell(config: Secs1CircuitConfig) -> Arc<Self> {
         let queue = Arc::new(ByteMsgQueue::new());
         let send_mgr = Arc::new(SendManager::new());
         let trans_mgr = Arc::new(TransManager::new());
@@ -467,7 +470,6 @@ impl Secs1Circuit {
             primary_rx: Mutex::new(primary_rx),
             shutdown,
             alive,
-            multi,
             channel_count: AtomicUsize::new(0),
             next_channel_id: AtomicU64::new(1),
             readers: Mutex::new(Vec::new()),
@@ -475,18 +477,19 @@ impl Secs1Circuit {
         })
     }
 
+    /// 接管已连接流；启动读线程 + circuit 线程。
     /// Take ownership of a connected stream; spawn reader + circuit threads.
     pub fn start(stream: TcpStream, config: Secs1CircuitConfig) -> Result<Arc<Self>> {
         let writer = stream.try_clone().map_err(Error::from)?;
         let mut reader_stream = stream;
 
-        let this = Self::new_shell(config, false);
+        let this = Self::new_shell(config);
         {
             let id = this.next_channel_id.fetch_add(1, Ordering::SeqCst);
-            this.writers.lock().expect("writers").push(ChannelWriter {
-                id,
-                stream: writer,
-            });
+            this.writers
+                .lock()
+                .expect("writers")
+                .push(ChannelWriter { id, stream: writer });
             this.channel_count.store(1, Ordering::SeqCst);
         }
 
@@ -499,17 +502,19 @@ impl Secs1Circuit {
                     Ok(0) => break,
                     Ok(n) => this_r.queue.put_bytes(&buf[..n]),
                     Err(e)
-                        if e.kind() == std::io::ErrorKind::WouldBlock
-                            || e.kind() == std::io::ErrorKind::TimedOut =>
+                        if e.kind() == std::io::ErrorKind::WouldBlock || e.kind() == std::io::ErrorKind::TimedOut =>
                     {
                         continue;
                     }
                     Err(_) => break,
                 }
             }
-            // Single-stream: peer drop ends the circuit — fail waiters (no hang).
+            // 单流：对端断开即结束 circuit。只关队列：circuit 循环先处理已收字节（如对端断开前发出的 ACK），
+            // 取尽后退出并使剩余等待方失败（不挂死）。
+            // Single-stream: peer drop ends the circuit. Only close the queue: the circuit loop first
+            // consumes bytes already received (e.g. the ACK sent right before the drop), then exits and
+            // fails the remaining waiters (no hang).
             this_r.channel_count.store(0, Ordering::SeqCst);
-            this_r.fail_pending_waiters();
             this_r.queue.close();
         });
         this.readers.lock().expect("readers").push(reader);
@@ -517,18 +522,21 @@ impl Secs1Circuit {
         Ok(this)
     }
 
+    /// 多 accept 外壳：仅 circuit 循环；经 [`Self::attach_channel`] 挂接套接字。
     /// Multi-accept shell: circuit loop only; attach sockets via [`Self::attach_channel`].
     ///
-    /// Readers never close the shared queue (parity: many TCP channels → one PutBytes).
+    /// 读线程从不关闭共享队列（多条 TCP 通道 → 同一字节入队）。
+    /// Readers never close the shared queue (many TCP channels → one byte queue).
     pub fn start_multi(config: Secs1CircuitConfig) -> Arc<Self> {
-        let this = Self::new_shell(config, true);
+        let this = Self::new_shell(config);
         Self::spawn_circuit_loop(&this);
         this
     }
 
+    /// 登记已接受连接：读线程 → 共享队列；写半边追加到列表末尾。
     /// Register an accepted connection: reader → shared queue; write half at list end.
     ///
-    /// Send uses the first channel (`GetChannel` → `_channels[0]`).
+    /// 发送使用第一条通道。 / Send uses the first channel.
     pub fn attach_channel(self: &Arc<Self>, stream: TcpStream) -> Result<u64> {
         if self.shutdown.load(Ordering::SeqCst) {
             return Err(Error::ChannelShutdown);
@@ -552,15 +560,15 @@ impl Secs1Circuit {
                     Ok(0) => break,
                     Ok(n) => this.queue.put_bytes(&buf[..n]),
                     Err(e)
-                        if e.kind() == std::io::ErrorKind::WouldBlock
-                            || e.kind() == std::io::ErrorKind::TimedOut =>
+                        if e.kind() == std::io::ErrorKind::WouldBlock || e.kind() == std::io::ErrorKind::TimedOut =>
                     {
                         continue;
                     }
                     Err(_) => break,
                 }
             }
-            // RemoveChannel: drop write half; do not close shared queue.
+            // 移除通道：丢掉写半边；不关闭共享队列。
+            // Drop write half; do not close shared queue.
             this.detach_channel(id);
         });
         self.readers.lock().expect("readers").push(reader);
@@ -575,26 +583,25 @@ impl Secs1Circuit {
         }
     }
 
+    /// circuit 循环是否仍在运行（致命关闭后为 false）。
     /// Whether the circuit loop is still running (false after fatal close).
     pub fn is_alive(&self) -> bool {
         self.alive.load(Ordering::SeqCst) && !self.shutdown.load(Ordering::SeqCst)
     }
 
-    /// Number of attached TCP channels (`_channels.Count`).
+    /// 已挂接 TCP 通道数。 / Number of attached TCP channels.
     pub fn channel_count(&self) -> usize {
         self.channel_count.load(Ordering::SeqCst)
     }
 
-    /// At least one TCP channel is attached.
+    /// 至少挂接了一条 TCP 通道。 / At least one TCP channel is attached.
     pub fn has_channel(&self) -> bool {
         self.channel_count() > 0
     }
 
     fn send_bytes(&self, bs: &[u8]) -> Result<()> {
         let mut writers = self.writers.lock().expect("writers");
-        let w = writers
-            .first_mut()
-            .ok_or(Error::ChannelShutdown)?;
+        let w = writers.first_mut().ok_or(Error::ChannelShutdown)?;
         w.stream.write_all(bs).map_err(Error::from)?;
         w.stream.flush().map_err(Error::from)?;
         Ok(())
@@ -604,6 +611,7 @@ impl Secs1Circuit {
         self.send_bytes(&[b])
     }
 
+    /// 发送 SECS-I 报文；若置 W-bit 则等待应答（T3）。
     /// Send a SECS-I message; if W-bit set, wait for reply (T3).
     pub fn send(&self, msg: Secs1Message) -> Result<Option<Secs1Message>> {
         if self.shutdown.load(Ordering::SeqCst) {
@@ -629,6 +637,7 @@ impl Secs1Circuit {
                 Ok(None)
             }
         })();
+        // 始终离开映射（成功、RetryOver、T3、shutdown 等）。
         // Always leave maps (success, RetryOver, T3, shutdown, …).
         self.send_mgr.exit(key);
         if reply_slot.is_some() {
@@ -637,7 +646,7 @@ impl Secs1Circuit {
         result
     }
 
-    /// Poll a received primary message (not a matched reply).
+    /// 轮询已收主发（非匹配应答）。 / Poll a received primary message (not a matched reply).
     pub fn poll_primary(&self, timeout: Duration) -> Result<Option<Secs1Message>> {
         let rx = self.primary_rx.lock().expect("primary rx");
         match rx.recv_timeout(timeout) {
@@ -647,14 +656,16 @@ impl Secs1Circuit {
         }
     }
 
-    /// Block until a primary message arrives.
+    /// 阻塞直到主发到达。 / Block until a primary message arrives.
     pub fn recv_primary(&self) -> Result<Secs1Message> {
         let rx = self.primary_rx.lock().expect("primary rx");
         rx.recv().map_err(|_| Error::ChannelShutdown)
     }
 
+    /// 使未完成的发送 / T3 / 主发等待失败（对端断开或本端关闭）。
     /// Fail outstanding send / T3 / primary waiters (peer drop or local close).
     ///
+    /// 可多次调用。不设置 `shutdown`（由调用方决定）。
     /// Safe to call more than once. Does not set `shutdown` (caller may).
     fn fail_pending_waiters(&self) {
         self.alive.store(false, Ordering::SeqCst);
@@ -668,6 +679,7 @@ impl Secs1Circuit {
 
     pub fn close(&self) {
         self.shutdown.store(true, Ordering::SeqCst);
+        // 关队列前唤醒未决发送 / T3 等待（避免挂死）。
         // Wake pending send / T3 waiters before closing the queue (avoid hang).
         self.fail_pending_waiters();
         self.queue.close();
@@ -677,7 +689,7 @@ impl Secs1Circuit {
             }
         }
         self.channel_count.store(0, Ordering::SeqCst);
-        // Drain reader handles (may still be exiting).
+        // 回收读线程句柄（可能仍在退出）。 / Drain reader handles (may still be exiting).
         let handles: Vec<_> = self.readers.lock().expect("readers").drain(..).collect();
         for h in handles {
             let _ = h.join();
@@ -698,7 +710,7 @@ impl Secs1Circuit {
             ByteOrMsg::Byte(b) => {
                 if b == ENQ {
                     if let Err(e) = self.receiving() {
-                        // Log-equivalent: swallow protocol errors so the loop continues.
+                        // 吞掉协议错误以便循环继续。 / Swallow protocol errors so the loop continues.
                         let _ = e;
                     }
                 }
@@ -713,7 +725,7 @@ impl Secs1Circuit {
                     }
                     Err(e) => {
                         self.send_mgr.put_exception(key, e.clone());
-                        // Keep circuit alive after send failure.
+                        // 发送失败后保持 circuit 存活。 / Keep circuit alive after send failure.
                         let _ = e;
                         Ok(())
                     }
@@ -733,6 +745,7 @@ impl Secs1Circuit {
                         break;
                     }
                     Some(b) if b == ENQ && !self.config.is_master => {
+                        // Slave 让出：收对端报文，复位发送游标。
                         // Slave yield: receive peer message, reset send cursor.
                         let _ = self.receiving();
                         pack.reset();
@@ -740,6 +753,7 @@ impl Secs1Circuit {
                         break;
                     }
                     Some(b) if b == ENQ && self.config.is_master => {
+                        // Master 在剩余预算内继续等 EOT。
                         // Master keeps waiting for EOT within remaining budget via next poll.
                         continue;
                     }
@@ -757,7 +771,7 @@ impl Secs1Circuit {
                         }
                     }
                     Some(_) => {
-                        // Unexpected control: count as retry path.
+                        // 意外控制字符：计入重试。 / Unexpected control: count as retry path.
                         attempts += 1;
                         break;
                     }
@@ -781,7 +795,7 @@ impl Secs1Circuit {
 
         let mut bs = [0u8; 257];
         let r = self.queue.poll_bytes(&mut bs[..1], self.config.t2);
-        if r <= 0 {
+        if r == 0 {
             let _ = self.send_byte(NAK);
             return Err(Error::TimeoutT2);
         }
@@ -795,6 +809,7 @@ impl Secs1Circuit {
 
         let total = len + 3;
         let mut pos = 1usize;
+        // 块剩余载荷：字符间隔用 T1（不是 T2）。
         // Remaining block payload: inter-character T1 (not T2).
         while pos < total {
             let n = self.queue.poll_bytes(&mut bs[pos..total], self.config.t1);
@@ -814,7 +829,8 @@ impl Secs1Circuit {
             return Err(Error::ChecksumMismatch);
         }
 
-        // Device-ID filter after ACK (parity: drop silently, do not cache).
+        // ACK 后按 Device-ID 过滤（静默丢弃，不缓存）。
+        // Device-ID filter after ACK (drop silently, do not cache).
         if self.config.check_block_device_id && block.device_id() != self.config.device_id {
             return Ok(());
         }
@@ -823,6 +839,7 @@ impl Secs1Circuit {
     }
 
     fn cache_and_finish(&self, block: Secs1MessageBlock) -> Result<()> {
+        // 经递归多块路径在栈上一次性缓存。
         // Single-shot cache on stack via recursive multi-block path.
         self.recv_accumulate(vec![block])
     }
@@ -834,17 +851,16 @@ impl Secs1Circuit {
     fn recv_accumulate(&self, mut cache: Vec<Secs1MessageBlock>) -> Result<()> {
         let last = cache.last().expect("cache non-empty").clone();
         if last.ebit() {
-            match Secs1Message::build_from_blocks(&cache) {
-                Ok(s1msg) => {
-                    if let Some(primary) = self.trans_mgr.put(s1msg) {
-                        self.deliver_primary(primary);
-                    }
+            {
+                let s1msg = Secs1Message::build_from_blocks(&cache)?;
+                if let Some(primary) = self.trans_mgr.put(s1msg) {
+                    self.deliver_primary(primary);
                 }
-                Err(e) => return Err(e),
             }
             return Ok(());
         }
 
+        // 中间块：匹配事务则复位 T3；在 T4 内等下一 ENQ。
         // Intermediate block: reset T3 on matching transaction; wait next ENQ within T4.
         self.trans_mgr.reset_timer(&last);
         match self.queue.poll_byte(self.config.t4) {
@@ -853,7 +869,7 @@ impl Secs1Circuit {
                 self.send_byte(EOT)?;
                 let mut bs = [0u8; 257];
                 let r = self.queue.poll_bytes(&mut bs[..1], self.config.t2);
-                if r <= 0 {
+                if r == 0 {
                     let _ = self.send_byte(NAK);
                     return Err(Error::TimeoutT2);
                 }
@@ -883,10 +899,12 @@ impl Secs1Circuit {
                 }
 
                 if !self.accept_block_device_id(&block) {
+                    // 丢弃 Device-ID 不匹配的块；继续等当前报文的下一 ENQ。
                     // Drop mismatched Device-ID block; keep waiting for next ENQ of current msg.
                     return self.recv_accumulate(cache);
                 }
 
+                // 同 system-bytes 且块号连续则追加；否则重启缓存。
                 // Append if same system-bytes and next block number; else restart cache.
                 if let Some(prev) = cache.last() {
                     if prev.equals_system_bytes(&block) && prev.is_next_block(&block) {
@@ -895,7 +913,8 @@ impl Secs1Circuit {
                         cache.clear();
                         cache.push(block);
                     }
-                    // same system-bytes but wrong number: ignore (C# only appends on is_next)
+                    // 同 system-bytes 但块号不对：忽略（仅 is_next 时追加）
+                    // same system-bytes but wrong number: ignore (only append on is_next)
                 } else {
                     cache.push(block);
                 }
@@ -921,9 +940,10 @@ mod tests {
     fn loopback_pair() -> (TcpStream, TcpStream) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
-        let client = thread::spawn(move || TcpStream::connect(addr).unwrap());
+        // The backlog completes the handshake before accept, so no helper thread (whose failed
+        // connect would leave accept blocked forever) is needed.
+        let client = TcpStream::connect(addr).unwrap();
         let (server, _) = listener.accept().unwrap();
-        let client = client.join().unwrap();
         (server, client)
     }
 
@@ -964,7 +984,7 @@ mod tests {
 
     fn reply_to(primary: &Secs1Message, body: &str) -> Secs1Message {
         let mut h = primary.header10_bytes();
-        h[2] = 0x01; // stream 1, no W
+        h[2] = 0x01; // stream 1，无 W-bit / stream 1, no W-bit
         h[3] = 0x02; // function 2
         Secs1Message::build_data_message(&h, Secs2::ascii(body).unwrap()).unwrap()
     }
@@ -1022,14 +1042,14 @@ mod tests {
         let mut cfg = cfg_fast();
         cfg.t3 = Duration::from_millis(150);
         let ca = Secs1Circuit::start(a, cfg).unwrap();
-        // Peer circuit accepts but never replies.
+        // 对端 circuit 接受但不应答。 / Peer circuit accepts but never replies.
         let cb = Secs1Circuit::start(b, cfg_fast()).unwrap();
 
         let primary = msg(0x51, true, "T");
         let err = ca.send(primary).unwrap_err();
         assert_eq!(err, Error::TimeoutT3);
 
-        // Drain primary so peer doesn't hang forever.
+        // 排空主发，避免对端一直挂住。 / Drain primary so peer doesn't hang forever.
         let _ = cb.poll_primary(Duration::from_millis(200));
         ca.close();
         cb.close();
@@ -1061,6 +1081,7 @@ mod tests {
 
     #[test]
     fn circuit_drops_mismatched_device_id_block() {
+        // 接收方校验 Device-ID=10；发送方用 Device-ID=20 → ACK 但不投递主发。
         // Receiver checks Device-ID=10; sender uses Device-ID=20 → ACK but no primary.
         let (a, b) = loopback_pair();
         let mut rx_cfg = cfg_fast();
@@ -1076,7 +1097,7 @@ mod tests {
         let none = cb.poll_primary(Duration::from_millis(300)).unwrap();
         assert!(none.is_none(), "mismatched Device-ID must not deliver primary");
 
-        // Matching Device-ID still works.
+        // 匹配的 Device-ID 仍可投递。 / Matching Device-ID still works.
         let ok = msg_device(10, 0x72, "YES");
         let send = thread::spawn({
             let ca = Arc::clone(&ca);
@@ -1115,6 +1136,7 @@ mod tests {
 
     #[test]
     fn circuit_close_unblocks_pending_wbit_send() {
+        // 对端不应答；close 须使等待方以 ChannelShutdown 失败（不挂死）。
         // Peer never replies; close must fail waiter with ChannelShutdown (no hang).
         let (a, b) = loopback_pair();
         let mut cfg = cfg_fast();
@@ -1126,15 +1148,13 @@ mod tests {
         let ca2 = Arc::clone(&ca);
         let send = thread::spawn(move || ca2.send(primary));
 
+        // 确保主发已入队/在途，再关闭发送方 circuit。
         // Ensure primary is queued/on wire, then close sender circuit.
         let _ = cb.poll_primary(Duration::from_millis(500));
         thread::sleep(Duration::from_millis(50));
         ca.close();
 
-        let err = send
-            .join()
-            .expect("join")
-            .expect_err("must not hang / must error");
+        let err = send.join().expect("join").expect_err("must not hang / must error");
         assert!(
             matches!(err, Error::ChannelShutdown | Error::TimeoutT3),
             "unexpected {err:?}"
@@ -1144,6 +1164,7 @@ mod tests {
 
     #[test]
     fn circuit_peer_drop_unblocks_pending_wbit_send() {
+        // 对端 TCP 关闭（非本端 close）须及时使 T3 等待失败。
         // Peer TCP close (not local close) must fail T3 waiter promptly.
         let (a, b) = loopback_pair();
         let mut cfg = cfg_fast();
@@ -1157,13 +1178,11 @@ mod tests {
 
         let _ = cb.poll_primary(Duration::from_millis(500));
         thread::sleep(Duration::from_millis(50));
+        // 关掉对端 circuit → ca 套接字上出现 TCP RST/FIN。
         // Drop peer circuit → TCP RST/FIN on ca's socket.
         cb.close();
 
-        let err = send
-            .join()
-            .expect("join")
-            .expect_err("peer drop must not hang");
+        let err = send.join().expect("join").expect_err("peer drop must not hang");
         assert!(
             matches!(err, Error::ChannelShutdown | Error::TimeoutT3 | Error::RetryOver),
             "unexpected {err:?}"

@@ -1,27 +1,25 @@
+//! Stream-9 错误报告（S9F1/3/5/7/9/11）。
 //! Stream-9 error reports (S9F1/3/5/7/9/11).
-//!
-//! Source: `AbstractGem.S9fx` — primary DATA, stream=9, wbit=false,
-//! body = `Secs2.Binary(refMsg.Header10Bytes())` (MHEAD).
 
 use crate::hsms::{build_data_message, HsmsMessage};
 use crate::secs2::{self, Secs2};
 use crate::SecsMessage;
 
-/// S9 function numbers (SEMI E5 Stream 9).
+/// S9 function 号（SEMI E5 Stream 9）。 / S9 function numbers (SEMI E5 Stream 9).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(i32)]
 pub enum S9Func {
-    /// Unrecognized Device ID.
+    /// 无法识别的 Device-ID。 / Unrecognized Device-ID.
     UnrecognizedDeviceId = 1,
-    /// Unrecognized Stream Type.
+    /// 无法识别的 Stream 类型。 / Unrecognized Stream Type.
     UnrecognizedStream = 3,
-    /// Unrecognized Function Type.
+    /// 无法识别的 Function 类型。 / Unrecognized Function Type.
     UnrecognizedFunction = 5,
-    /// Illegal Data.
+    /// 非法数据。 / Illegal Data.
     IllegalData = 7,
-    /// Transaction Timer Timeout.
+    /// 事务定时器超时。 / Transaction Timer Timeout.
     TransactionTimeout = 9,
-    /// Data Too Long.
+    /// 数据过长。 / Data Too Long.
     DataTooLong = 11,
 }
 
@@ -43,19 +41,18 @@ impl S9Func {
     }
 }
 
-/// SECS-II body for any S9Fx: Binary(MHEAD).
+/// 任意 S9Fx 的 SECS-II 体：Binary(MHEAD)。 / SECS-II body for any S9Fx: Binary(MHEAD).
 pub fn s9_body_from_header(header10: &[u8; 10]) -> secs2::Result<Secs2> {
     Secs2::binary(header10.to_vec())
 }
 
-/// SECS-II body from a reference message.
+/// 从参考报文得到 SECS-II 体。 / SECS-II body from a reference message.
 pub fn s9_body(ref_msg: &dyn SecsMessage) -> secs2::Result<Secs2> {
     s9_body_from_header(&ref_msg.header10_bytes())
 }
 
+/// 构建 S9Fx 主发 DATA（无 W-bit）。
 /// Build S9Fx primary DATA message (no W-bit).
-///
-/// `AbstractGem.S9fx` → `Send(9, func, false, Binary(MHEAD))`.
 pub fn build_s9_message(
     session_id: i32,
     func: S9Func,
@@ -65,7 +62,7 @@ pub fn build_s9_message(
     build_s9_message_from_header(session_id, func, &ref_msg.header10_bytes(), sys)
 }
 
-/// Build S9Fx from raw MHEAD bytes.
+/// 从原始 MHEAD 字节构建 S9Fx。 / Build S9Fx from raw MHEAD bytes.
 pub fn build_s9_message_from_header(
     session_id: i32,
     func: S9Func,
@@ -80,13 +77,11 @@ pub fn build_s9_message_from_header(
 mod tests {
     use super::*;
     use crate::hsms::HsmsMessage;
-    use crate::SecsMessage as _;
 
     fn ref_data() -> HsmsMessage {
+        // session=10，S1F1 W，sys=AA BB CC DD
         // session=10, S1F1 W, sys=AA BB CC DD
-        let h = [
-            0x00, 0x0A, 0x81, 0x01, 0x00, 0x00, 0xAA, 0xBB, 0xCC, 0xDD,
-        ];
+        let h = [0x00, 0x0A, 0x81, 0x01, 0x00, 0x00, 0xAA, 0xBB, 0xCC, 0xDD];
         HsmsMessage::of_with_body(&h, Secs2::empty()).unwrap()
     }
 
@@ -113,10 +108,10 @@ mod tests {
         assert_eq!(m.session_id(), 10);
         let h = m.header10_bytes();
         assert_eq!(&h[6..10], &sys);
-        // body Binary(MHEAD) = ref header
+        // 体 Binary(MHEAD) = 参考头 / body Binary(MHEAD) = ref header
         let ref_h = r.header10_bytes();
-        for i in 0..10 {
-            assert_eq!(m.secs2().get_byte_at(&[i]).unwrap(), ref_h[i]);
+        for (i, b) in ref_h.iter().enumerate() {
+            assert_eq!(m.secs2().get_byte_at(&[i]).unwrap(), *b);
         }
     }
 }

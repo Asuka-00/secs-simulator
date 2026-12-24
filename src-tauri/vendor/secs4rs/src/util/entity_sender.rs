@@ -1,6 +1,5 @@
+//! Entity 报文发送：T3 等应答超时时可选发送 S9F9。
 //! Entity message sender: optional S9F9 on T3 wait-reply timeout.
-//!
-//! Source: `AbstractEntityMessageSender` / `EntityMessageSender`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -9,17 +8,19 @@ use crate::hsms_ss::HsmsSsCommunicator;
 use crate::secs2::Secs2;
 use crate::SecsMessage;
 
-/// Entity send wrapper (`EntityMessageSender`).
+/// Entity 发送包装。
+/// Entity send wrapper.
 ///
+/// W-bit T3 超时时可选发送 S9F9（未应答主发的 Binary MHEAD），再原样返回 `TimeoutT3`。
 /// On W-bit T3 timeout, optionally sends S9F9 (Binary MHEAD of the unanswered primary)
-/// then re-returns the original `TimeoutT3` error (parity: fire S9F9 then rethrow).
+/// then re-returns the original `TimeoutT3` error.
 pub struct EntityMessageSender<'a> {
     comm: &'a HsmsSsCommunicator,
     do_send_s9f9: AtomicBool,
 }
 
 impl<'a> EntityMessageSender<'a> {
-    /// `EntityMessageSender.NewInstance(communicator)`.
+    /// 新建发送包装。 / Create a send wrapper.
     pub fn new(comm: &'a HsmsSsCommunicator) -> Self {
         Self {
             comm,
@@ -27,7 +28,7 @@ impl<'a> EntityMessageSender<'a> {
         }
     }
 
-    /// `SetSendS9F9`.
+    /// 设置是否在 T3 时发送 S9F9。 / Set whether to send S9F9 on T3.
     pub fn set_send_s9f9(&self, do_send: bool) {
         self.do_send_s9f9.store(do_send, Ordering::SeqCst);
     }
@@ -36,29 +37,29 @@ impl<'a> EntityMessageSender<'a> {
         self.do_send_s9f9.load(Ordering::SeqCst)
     }
 
-    /// Underlying communicator.
+    /// 底层通信器。 / Underlying communicator.
     pub fn communicator(&self) -> &HsmsSsCommunicator {
         self.comm
     }
 
-    /// `SendS9F9` — send only when flag enabled and `primary` is present.
+    /// 仅在标志开启且有 `primary` 时发送 S9F9。
+    /// Send S9F9 only when flag enabled and `primary` is present.
     ///
-    /// Returns `Ok(None)` when flag is off (C# returns null without send).
-    pub fn send_s9f9(
-        &self,
-        primary: &dyn SecsMessage,
-    ) -> Result<Option<crate::hsms::HsmsMessage>, HsmsError> {
+    /// 标志关闭则 `Ok(None)`（不发送）。
+    /// Returns `Ok(None)` when flag is off (no send).
+    pub fn send_s9f9(&self, primary: &dyn SecsMessage) -> Result<Option<crate::hsms::HsmsMessage>, HsmsError> {
         if !self.is_send_s9f9() {
             return Ok(None);
         }
         self.comm.send_s9f9(primary)
     }
 
-    /// `SendS9F9IgnoreException` — swallow all HSMS errors.
+    /// 发送 S9F9 并吞掉全部 HSMS 错误。 / Send S9F9 and swallow all HSMS errors.
     pub fn send_s9f9_ignore_exception(&self, primary: &dyn SecsMessage) {
         let _ = self.send_s9f9(primary);
     }
 
+    /// 等应答失败后：可选 S9F9，再原样返回错误。
     /// After a wait-reply failure: optional S9F9 then re-return the error.
     fn after_wait_reply_err(&self, err: HsmsError) -> Result<Option<crate::hsms::HsmsMessage>, HsmsError> {
         if let HsmsError::TimeoutT3 { primary } = &err {
@@ -67,7 +68,7 @@ impl<'a> EntityMessageSender<'a> {
         Err(err)
     }
 
-    /// `Send(strm, func, wbit, secs2)` with T3→S9F9.
+    /// 发送数据，带 T3→S9F9。 / Send data with T3→S9F9.
     pub fn send_data(
         &self,
         strm: i32,
@@ -81,17 +82,12 @@ impl<'a> EntityMessageSender<'a> {
         }
     }
 
-    /// Header-only primary send (`Send(strm, func, wbit)`).
-    pub fn send_header(
-        &self,
-        strm: i32,
-        func: i32,
-        wbit: bool,
-    ) -> Result<Option<crate::hsms::HsmsMessage>, HsmsError> {
+    /// 仅头主发。 / Header-only primary send.
+    pub fn send_header(&self, strm: i32, func: i32, wbit: bool) -> Result<Option<crate::hsms::HsmsMessage>, HsmsError> {
         self.send_data(strm, func, wbit, Secs2::empty())
     }
 
-    /// Reply to primary (`Send(primary, strm, func, wbit, secs2)`).
+    /// 应答主发。 / Reply to primary.
     pub fn send_data_reply(
         &self,
         primary: &crate::hsms::HsmsMessage,
@@ -111,17 +107,10 @@ impl<'a> EntityMessageSender<'a> {
         }
     }
 
-    /// `Send(SmlMessage)` — primary DATA from parsed SML, with T3→S9F9.
-    pub fn send_sml(
-        &self,
-        sml: &crate::sml::SmlMessage,
-    ) -> Result<Option<crate::hsms::HsmsMessage>, HsmsError> {
-        self.send_data(
-            sml.get_stream(),
-            sml.get_function(),
-            sml.wbit(),
-            sml.secs2().clone(),
-        )
+    /// 从解析后的 SML 发主发 DATA，带 T3→S9F9。
+    /// Primary DATA from parsed SML, with T3→S9F9.
+    pub fn send_sml(&self, sml: &crate::sml::SmlMessage) -> Result<Option<crate::hsms::HsmsMessage>, HsmsError> {
+        self.send_data(sml.get_stream(), sml.get_function(), sml.wbit(), sml.secs2().clone())
     }
 }
 
@@ -130,7 +119,6 @@ mod tests {
     use super::*;
     use crate::hsms::{HsmsCommunicateState, HsmsConnectionMode};
     use crate::hsms_ss::{HsmsSsCommunicator, HsmsSsCommunicatorConfig};
-    use crate::SecsMessage as _;
     use std::net::TcpListener;
     use std::sync::Arc;
     use std::thread;
@@ -165,10 +153,7 @@ mod tests {
         }
         active.open_active().unwrap();
         p.join().unwrap();
-        assert_eq!(
-            active.hsms_communicate_state(),
-            HsmsCommunicateState::Selected
-        );
+        assert_eq!(active.hsms_communicate_state(), HsmsCommunicateState::Selected);
         (active, passive)
     }
 
@@ -178,21 +163,19 @@ mod tests {
 
         let pass = Arc::clone(&passive);
         let worker = thread::spawn(move || {
+            // 持有主发不应答，使 Active 命中 T3
             // Hold primary without reply so Active hits T3
             let primary = pass.take_data_message().unwrap();
             assert_eq!(primary.get_stream(), 1);
             assert_eq!(primary.get_function(), 1);
             assert!(primary.wbit());
 
-            // Expect S9F9 from entity sender
-            let s9 = pass
-                .poll_data_message(Duration::from_secs(2))
-                .unwrap()
-                .expect("S9F9");
+            // 期望 Entity 发送方发出 S9F9 / Expect S9F9 from entity sender
+            let s9 = pass.poll_data_message(Duration::from_secs(2)).unwrap().expect("S9F9");
             assert_eq!(s9.get_stream(), 9);
             assert_eq!(s9.get_function(), 9);
             assert!(!s9.wbit());
-            // MHEAD = unanswered S1F1 header
+            // MHEAD = 未应答 S1F1 头 / MHEAD = unanswered S1F1 header
             assert_eq!(s9.secs2().get_byte_at(&[2]).unwrap() & 0x7F, 1);
             assert_eq!(s9.secs2().get_byte_at(&[3]).unwrap(), 1);
             s9
@@ -200,9 +183,7 @@ mod tests {
 
         let sender = EntityMessageSender::new(&active);
         sender.set_send_s9f9(true);
-        let err = sender
-            .send_data(1, 1, true, Secs2::ascii("WAIT").unwrap())
-            .unwrap_err();
+        let err = sender.send_data(1, 1, true, Secs2::ascii("WAIT").unwrap()).unwrap_err();
         match err {
             HsmsError::TimeoutT3 { primary } => {
                 assert_eq!(primary.get_stream(), 1);
@@ -233,7 +214,7 @@ mod tests {
         let sml = crate::sml::SmlMessage::of(r#"S1F13 <A "SML">."#).unwrap();
         let sender = EntityMessageSender::new(&active);
         let reply = sender.send_sml(&sml).unwrap();
-        assert!(reply.is_none()); // no W-bit
+        assert!(reply.is_none()); // 无 W-bit / no W-bit
 
         worker.join().unwrap();
         active.close();
@@ -247,13 +228,13 @@ mod tests {
         let pass = Arc::clone(&passive);
         let worker = thread::spawn(move || {
             let _ = pass.take_data_message().unwrap();
-            // No S9F9 expected
+            // 不应发出 S9F9 / No S9F9 expected
             let s9 = pass.poll_data_message(Duration::from_millis(300)).unwrap();
             assert!(s9.is_none(), "S9F9 must not be sent when flag is off");
         });
 
         let sender = EntityMessageSender::new(&active);
-        // flag default false
+        // 标志默认 false / flag default false
         let err = sender.send_header(1, 1, true).unwrap_err();
         assert!(matches!(err, HsmsError::TimeoutT3 { .. }));
 

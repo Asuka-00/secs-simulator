@@ -1,17 +1,18 @@
-//! Minimal GEM configuration (MDLN / SOFTREV / equip / clock type).
-//!
-//! Source: `GemConfig` / `AbstractGemConfig` (protocol-path fields only).
+//! 最小 GEM 配置（MDLN / SOFTREV / Equip / Clock 类型）。
+//! Minimal GEM configuration (MDLN / SOFTREV / Equip / Clock type).
 
 use std::sync::Mutex;
 
 use super::clock::ClockType;
 
-/// GEM config used by S1F2 / S1F13 / S1F14 MDLN·SOFTREV and S2F18/31 clock.
+/// S1F2 / S1F13 / S1F14 的 MDLN·SOFTREV 与 S2F18/31 Clock 所用 GEM 配置。
+/// GEM config used by S1F2 / S1F13 / S1F14 MDLN·SOFTREV and S2F18/31 Clock.
 #[derive(Debug)]
 pub struct GemConfig {
     mdln: Mutex<String>,
     softrev: Mutex<String>,
-    /// Equipment role → non-empty MDLN/SOFTREV list; host → empty L.
+    /// Equip 角色 → 非空 MDLN/SOFTREV 列表；Host → 空 L。
+    /// Equip role → non-empty MDLN/SOFTREV list; Host → empty L.
     is_equip: Mutex<bool>,
     clock_type: Mutex<ClockType>,
 }
@@ -23,7 +24,8 @@ impl Default for GemConfig {
 }
 
 impl GemConfig {
-    /// Defaults: mdln/softrev empty, is_equip=false (host), clock A16.
+    /// 默认：mdln/softrev 空，is_equip=false（Host），Clock A16。
+    /// Defaults: mdln/softrev empty, is_equip=false (Host), Clock A16.
     pub fn new() -> Self {
         Self {
             mdln: Mutex::new(String::new()),
@@ -65,7 +67,8 @@ impl GemConfig {
         *self.clock_type.lock().expect("clock_type")
     }
 
-    /// `Mdlnsoftrev()` — equip: `L <A mdln> <A softrev>`; host: empty `L`.
+    /// Equip：`L <A mdln> <A softrev>`；Host：空 `L`。
+    /// Equip: `L <A mdln> <A softrev>`; Host: empty `L`.
     pub fn mdln_softrev(&self) -> crate::secs2::Result<crate::secs2::Secs2> {
         if self.is_equip() {
             let mdln = crate::secs2::Secs2::ascii(self.mdln())?;
@@ -76,7 +79,7 @@ impl GemConfig {
         }
     }
 
-    /// Encode clock per configured type (`GetClockSecs2`).
+    /// 按配置类型编码 Clock。 / Encode Clock per configured type.
     pub fn clock_secs2(&self, clock: &super::clock::Clock) -> crate::secs2::Result<crate::secs2::Secs2> {
         clock.to_secs2(self.clock_type())
     }
@@ -91,7 +94,7 @@ mod tests {
         let c = GemConfig::new();
         c.set_mdln("EQ");
         c.set_softrev("1.0");
-        // host default
+        // Host 默认 / Host default
         assert_eq!(c.mdln_softrev().unwrap().size(), 0);
     }
 

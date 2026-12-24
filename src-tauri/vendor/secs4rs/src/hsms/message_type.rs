@@ -1,8 +1,7 @@
+//! HSMS 报文类型（p-Type / s-Type）。
 //! HSMS message type (p-Type / s-Type).
-//!
-//! Source: `Secs4Net.Hsms.HsmsMessageType`.
 
-/// HSMS message type (rich enum → Rust enum + methods).
+/// HSMS 报文类型 / HSMS message type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HsmsMessageType {
     Undefined,
@@ -18,7 +17,7 @@ pub enum HsmsMessageType {
 }
 
 impl HsmsMessageType {
-    /// Java/C# constant name (`ToString()` parity).
+    /// 常量名（`ToString()`）/ Constant name (`ToString()`).
     pub const fn name(self) -> &'static str {
         match self {
             Self::Undefined => "UNDEFINED",
@@ -34,7 +33,7 @@ impl HsmsMessageType {
         }
     }
 
-    /// p-Type wire byte.
+    /// p-Type 线上字节 / p-Type wire byte.
     pub const fn p_type(self) -> u8 {
         match self {
             Self::Undefined => 0x80,
@@ -42,7 +41,7 @@ impl HsmsMessageType {
         }
     }
 
-    /// s-Type wire byte.
+    /// s-Type 线上字节 / s-Type wire byte.
     pub const fn s_type(self) -> u8 {
         match self {
             Self::Undefined => 0x80,
@@ -58,6 +57,7 @@ impl HsmsMessageType {
         }
     }
 
+    /// 按 p/s 码查找（匹配时排除 UNDEFINED；否则回落到 Undefined）。
     /// Lookup by p/s codes (excludes UNDEFINED from match; falls back to Undefined).
     pub fn get(p: u8, s: u8) -> Self {
         for t in Self::defined() {
@@ -68,17 +68,17 @@ impl HsmsMessageType {
         Self::Undefined
     }
 
-    /// True if any defined type uses this p-Type.
+    /// 是否有已定义类型使用此 p-Type / True if any defined type uses this p-Type.
     pub fn support_p_type(p: u8) -> bool {
         Self::defined().iter().any(|t| t.p_type() == p)
     }
 
-    /// True if any defined type uses this s-Type.
+    /// 是否有已定义类型使用此 s-Type / True if any defined type uses this s-Type.
     pub fn support_s_type(s: u8) -> bool {
         Self::defined().iter().any(|t| t.s_type() == s)
     }
 
-    /// Defined types only (no UNDEFINED).
+    /// 仅已定义类型（不含 UNDEFINED）/ Defined types only (no UNDEFINED).
     pub const fn defined() -> &'static [Self] {
         &[
             Self::Data,
@@ -106,7 +106,6 @@ mod tests {
 
     #[test]
     fn hsms_message_type() {
-        // Secs4Net.Tests: hsms-message-type
         assert_eq!(HsmsMessageType::SelectReq.p_type(), 0);
         assert_eq!(HsmsMessageType::SelectReq.s_type(), 1);
         assert_eq!(HsmsMessageType::get(0, 1), HsmsMessageType::SelectReq);
@@ -116,10 +115,9 @@ mod tests {
 
     #[test]
     fn hsms_ptype_stype_support() {
-        // Secs4Net.Tests: hsms-pType-sType-support
-        assert!(HsmsMessageType::support_s_type(1)); // SELECT_REQ s-type
+        assert!(HsmsMessageType::support_s_type(1)); // SELECT_REQ 的 s-Type / SELECT_REQ s-Type
         assert!(!HsmsMessageType::support_s_type(99));
-        // p-Type: DATA/control use p=0
+        // p-Type：DATA/控制报文使用 p=0 / p-Type: DATA/control use p=0
         assert!(HsmsMessageType::support_p_type(0));
         assert!(!HsmsMessageType::support_p_type(99));
     }

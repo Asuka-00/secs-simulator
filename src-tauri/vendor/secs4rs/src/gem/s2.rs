@@ -1,12 +1,9 @@
+//! HSMS-SS 会话上的 GEM Stream-2 辅助。
 //! GEM Stream-2 helpers over an HSMS-SS session.
-//!
-//! Source: `AbstractGem` S2F17/18/31/32 + S2F33…38.
-//! Free functions on [`HsmsSsCommunicator`] (no AbstractGem inheritance).
 
 use crate::hsms::HsmsMessage;
 use crate::hsms_ss::HsmsSsCommunicator;
 use crate::secs2::Secs2;
-use crate::SecsMessage;
 
 use super::ack::{Drack, Erack, Lrack, TiAck};
 use super::clock::Clock;
@@ -15,9 +12,10 @@ use super::dynamic_config::DynamicEventReportConfig;
 use super::error::{expect_reply, GemError};
 use super::Ceed;
 
-/// Alias for historical `S2Error` name.
+/// 历史名 `S2Error` 的别名。 / Alias for historical `S2Error` name.
 pub type S2Error = GemError;
 
+/// S2F17 日期时间请求 → 将 S2F18 解析为 [`Clock`]。
 /// S2F17 Date and Time Request → parse S2F18 into [`Clock`].
 pub fn s2f17(comm: &HsmsSsCommunicator) -> Result<Clock, S2Error> {
     let reply = comm.send_data(2, 17, true, Secs2::empty())?;
@@ -25,7 +23,8 @@ pub fn s2f17(comm: &HsmsSsCommunicator) -> Result<Clock, S2Error> {
     Ok(Clock::from_secs2(m.secs2())?)
 }
 
-/// S2F18 Date and Time Data reply with given clock (encoded per config).
+/// S2F18 日期时间数据应答（按配置编码 Clock）。
+/// S2F18 Date and Time Data reply with given Clock (encoded per config).
 pub fn s2f18(
     comm: &HsmsSsCommunicator,
     primary: &HsmsMessage,
@@ -40,12 +39,8 @@ pub fn s2f18(
     Ok(true)
 }
 
-/// S2F18 reply with pre-encoded SECS-II body.
-pub fn s2f18_body(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    body: Secs2,
-) -> Result<bool, S2Error> {
+/// 用预编码 SECS-II 体应答 S2F18。 / S2F18 reply with pre-encoded SECS-II body.
+pub fn s2f18_body(comm: &HsmsSsCommunicator, primary: &HsmsMessage, body: Secs2) -> Result<bool, S2Error> {
     if !primary.wbit() {
         return Ok(false);
     }
@@ -53,24 +48,16 @@ pub fn s2f18_body(
     Ok(true)
 }
 
-/// S2F31 Date and Time Set Request → S2F32 TIACK.
-pub fn s2f31(
-    comm: &HsmsSsCommunicator,
-    config: &GemConfig,
-    clock: &Clock,
-) -> Result<TiAck, S2Error> {
+/// S2F31 日期时间设置请求 → S2F32 TIACK。 / S2F31 Date and Time Set Request → S2F32 TIACK.
+pub fn s2f31(comm: &HsmsSsCommunicator, config: &GemConfig, clock: &Clock) -> Result<TiAck, S2Error> {
     let body = config.clock_secs2(clock)?;
     let reply = comm.send_data(2, 31, true, body)?;
     let m = expect_reply(reply, 2, 32)?;
     Ok(TiAck::from_secs2(m.secs2())?)
 }
 
-/// S2F32 Date and Time Set Acknowledge.
-pub fn s2f32(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    tiack: TiAck,
-) -> Result<bool, S2Error> {
+/// S2F32 日期时间设置确认。 / S2F32 Date and Time Set Acknowledge.
+pub fn s2f32(comm: &HsmsSsCommunicator, primary: &HsmsMessage, tiack: TiAck) -> Result<bool, S2Error> {
     if !primary.wbit() {
         return Ok(false);
     }
@@ -78,42 +65,31 @@ pub fn s2f32(
     Ok(true)
 }
 
-/// Send S2F33 body and parse S2F34 → [`Drack`] (`S2f33Inner`).
-pub fn s2f33(
-    comm: &HsmsSsCommunicator,
-    body: Secs2,
-) -> Result<Drack, S2Error> {
+/// 发送 S2F33 体并解析 S2F34 → [`Drack`]。
+/// Send S2F33 body and parse S2F34 → [`Drack`].
+pub fn s2f33(comm: &HsmsSsCommunicator, body: Secs2) -> Result<Drack, S2Error> {
     let reply = comm.send_data(2, 33, true, body)?;
     let m = expect_reply(reply, 2, 34)?;
     Ok(Drack::from_secs2(m.secs2())?)
 }
 
-/// `S2f33Define` using config body + auto DATAID.
-pub fn s2f33_define(
-    comm: &HsmsSsCommunicator,
-    config: &DynamicEventReportConfig,
-) -> Result<Drack, S2Error> {
+/// 用配置体 + 自动 DATAID 定义报告。 / Define reports using config body + auto DATAID.
+pub fn s2f33_define(comm: &HsmsSsCommunicator, config: &DynamicEventReportConfig) -> Result<Drack, S2Error> {
     let data_id = config.auto_data_id_u4()?;
     let body = config.s2f33_define_body(data_id)?;
     s2f33(comm, body)
 }
 
-/// `S2f33DeleteAll`.
-pub fn s2f33_delete_all(
-    comm: &HsmsSsCommunicator,
-    config: &DynamicEventReportConfig,
-) -> Result<Drack, S2Error> {
+/// 删除全部报告定义。 / Delete all report definitions.
+pub fn s2f33_delete_all(comm: &HsmsSsCommunicator, config: &DynamicEventReportConfig) -> Result<Drack, S2Error> {
     let data_id = config.auto_data_id_u4()?;
     let body = config.s2f33_delete_all_body(data_id)?;
     s2f33(comm, body)
 }
 
-/// Reply S2F34 with DRACK (`S2f34`). Returns `Ok(false)` if primary has no W-bit.
-pub fn s2f34(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    drack: Drack,
-) -> Result<bool, S2Error> {
+/// 以 DRACK 应答 S2F34。主发无 W-bit 则 `Ok(false)`。
+/// Reply S2F34 with DRACK. Returns `Ok(false)` if primary has no W-bit.
+pub fn s2f34(comm: &HsmsSsCommunicator, primary: &HsmsMessage, drack: Drack) -> Result<bool, S2Error> {
     if !primary.wbit() {
         return Ok(false);
     }
@@ -121,6 +97,7 @@ pub fn s2f34(
     Ok(true)
 }
 
+/// 发送 S2F35 体并解析 S2F36 → [`Lrack`]。
 /// Send S2F35 body and parse S2F36 → [`Lrack`].
 pub fn s2f35(comm: &HsmsSsCommunicator, body: Secs2) -> Result<Lrack, S2Error> {
     let reply = comm.send_data(2, 35, true, body)?;
@@ -128,22 +105,15 @@ pub fn s2f35(comm: &HsmsSsCommunicator, body: Secs2) -> Result<Lrack, S2Error> {
     Ok(Lrack::from_secs2(m.secs2())?)
 }
 
-/// `S2f35` from config links.
-pub fn s2f35_link(
-    comm: &HsmsSsCommunicator,
-    config: &DynamicEventReportConfig,
-) -> Result<Lrack, S2Error> {
+/// 用配置链接发送 S2F35。 / Send S2F35 from config links.
+pub fn s2f35_link(comm: &HsmsSsCommunicator, config: &DynamicEventReportConfig) -> Result<Lrack, S2Error> {
     let data_id = config.auto_data_id_u4()?;
     let body = config.s2f35_body(data_id)?;
     s2f35(comm, body)
 }
 
-/// Reply S2F36 with LRACK.
-pub fn s2f36(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    lrack: Lrack,
-) -> Result<bool, S2Error> {
+/// 以 LRACK 应答 S2F36。 / Reply S2F36 with LRACK.
+pub fn s2f36(comm: &HsmsSsCommunicator, primary: &HsmsMessage, lrack: Lrack) -> Result<bool, S2Error> {
     if !primary.wbit() {
         return Ok(false);
     }
@@ -151,6 +121,7 @@ pub fn s2f36(
     Ok(true)
 }
 
+/// 发送 S2F37 体并解析 S2F38 → [`Erack`]。
 /// Send S2F37 body and parse S2F38 → [`Erack`].
 pub fn s2f37(comm: &HsmsSsCommunicator, body: Secs2) -> Result<Erack, S2Error> {
     let reply = comm.send_data(2, 37, true, body)?;
@@ -158,21 +129,14 @@ pub fn s2f37(comm: &HsmsSsCommunicator, body: Secs2) -> Result<Erack, S2Error> {
     Ok(Erack::from_secs2(m.secs2())?)
 }
 
-/// `S2f37Enable` from config CE list.
-pub fn s2f37_enable(
-    comm: &HsmsSsCommunicator,
-    config: &DynamicEventReportConfig,
-) -> Result<Erack, S2Error> {
+/// 用配置 CE 列表启用事件。 / Enable events from config CE list.
+pub fn s2f37_enable(comm: &HsmsSsCommunicator, config: &DynamicEventReportConfig) -> Result<Erack, S2Error> {
     let body = config.s2f37_enable_body(&Ceed::Enable.secs2())?;
     s2f37(comm, body)
 }
 
-/// Reply S2F38 with ERACK.
-pub fn s2f38(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    erack: Erack,
-) -> Result<bool, S2Error> {
+/// 以 ERACK 应答 S2F38。 / Reply S2F38 with ERACK.
+pub fn s2f38(comm: &HsmsSsCommunicator, primary: &HsmsMessage, erack: Erack) -> Result<bool, S2Error> {
     if !primary.wbit() {
         return Ok(false);
     }
@@ -180,12 +144,8 @@ pub fn s2f38(
     Ok(true)
 }
 
-/// S2F40 Multi-block Grant (`AbstractGem.S2f40`).
-pub fn s2f40(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    grant: super::ack::Grant,
-) -> Result<bool, S2Error> {
+/// S2F40 多块 GRANT。 / S2F40 Multi-block Grant.
+pub fn s2f40(comm: &HsmsSsCommunicator, primary: &HsmsMessage, grant: super::ack::Grant) -> Result<bool, S2Error> {
     if !primary.wbit() {
         return Ok(false);
     }
@@ -233,10 +193,7 @@ mod tests {
         }
         active.open_active().unwrap();
         p.join().unwrap();
-        assert_eq!(
-            active.hsms_communicate_state(),
-            HsmsCommunicateState::Selected
-        );
+        assert_eq!(active.hsms_communicate_state(), HsmsCommunicateState::Selected);
         (active, passive)
     }
 
@@ -287,6 +244,7 @@ mod tests {
         });
 
         let got = s2f17(&active).unwrap();
+        // A12 年份展开依赖当前世纪；月/日/时精确
         // A12 year expand depends on current century; month/day/time exact
         assert_eq!(got.to_local_date_time().month, 3);
         assert_eq!(got.to_local_date_time().day, 15);
@@ -309,7 +267,7 @@ mod tests {
         let worker = thread::spawn(move || {
             let primary = pass.take_data_message().unwrap();
             assert_eq!(primary.get_function(), 31);
-            // body is A16 ascii
+            // 体为 A16 ASCII / body is A16 ASCII
             assert_eq!(primary.secs2().get_ascii().unwrap().len(), 16);
             assert!(s2f32(&pass, &primary, TiAck::Ok).unwrap());
         });
@@ -338,8 +296,7 @@ mod tests {
         });
 
         let cfg = DynamicEventReportConfig::new();
-        cfg.add_define_report(101, Some("R1".into()), &[1, 2])
-            .unwrap();
+        cfg.add_define_report(101, Some("R1".into()), &[1, 2]).unwrap();
         let drack = s2f33_define(&active, &cfg).unwrap();
         assert_eq!(drack, Drack::Ok);
 
@@ -384,8 +341,7 @@ mod tests {
         });
 
         let cfg = DynamicEventReportConfig::new();
-        cfg.add_enable_collection_event(Some("E1".into()), 50)
-            .unwrap();
+        cfg.add_enable_collection_event(Some("E1".into()), 50).unwrap();
         let erack = s2f37_enable(&active, &cfg).unwrap();
         assert_eq!(erack, Erack::Ok);
 
@@ -401,9 +357,8 @@ mod tests {
         let pass = Arc::clone(&passive);
         let worker = thread::spawn(move || {
             let primary = pass.take_data_message().unwrap();
-            // Wrong function on purpose
-            pass.send_data_reply(&primary, 2, 0, false, Secs2::empty())
-                .unwrap();
+            // 故意用错误 function / Wrong function on purpose
+            pass.send_data_reply(&primary, 2, 0, false, Secs2::empty()).unwrap();
         });
 
         let cfg = DynamicEventReportConfig::new();

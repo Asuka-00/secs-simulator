@@ -1,10 +1,10 @@
-//! SECS timeouts T1–T8 (float seconds → milliseconds storage parity).
-//!
-//! Source: `SecsTimeout` / `SecsTimeoutImpl`.
+//! SECS 超时 T1–T8（float 秒存为毫秒）。
+//! SECS timeouts T1–T8 (float seconds stored as milliseconds).
 
 use crate::property::{TimeoutAndUnit, TimeoutProperty};
 
-/// T1–T8 timeout configuration (SEMI defaults in seconds).
+/// T1–T8 超时配置（SEMI 默认值，单位秒）。
+/// T1–T8 timeout configuration (SEMI defaults, in seconds).
 #[derive(Clone)]
 pub struct SecsTimeout {
     t1: TimeoutProperty,

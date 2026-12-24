@@ -1,6 +1,5 @@
+//! 将 [`EntityEventAdapter`] 绑定到 HSMS-SS 通信器。
 //! Bind [`EntityEventAdapter`] to HSMS-SS communicator.
-//!
-//! Source: entity routing over `SecsCommunicator` send/GEM S9 paths.
 
 use crate::hsms_ss::HsmsSsCommunicator;
 use crate::secs2::Secs2;
@@ -8,21 +7,21 @@ use crate::SecsMessage;
 
 use super::entity_adapter::{EntityEventAdapter, EntityReplySink};
 
+/// 由 [`HsmsSsCommunicator`] 支撑的 `EntityReplySink`。
 /// `EntityReplySink` backed by [`HsmsSsCommunicator`].
 ///
+/// 自动 SxF0 → `send_data_reply_from_header`；S9Fx → `send_s9f*`。
 /// Auto SxF0 → `send_data_reply_from_header`; S9Fx → `send_s9f*`.
 pub struct HsmsSsEntitySink<'a> {
     comm: &'a HsmsSsCommunicator,
+    /// 最后一次 I/O 错误（若有）；不停止其余路由副作用。
     /// Last I/O error (if any); does not stop remaining routing side-effects.
     pub last_error: Option<crate::hsms::Error>,
 }
 
 impl<'a> HsmsSsEntitySink<'a> {
     pub fn new(comm: &'a HsmsSsCommunicator) -> Self {
-        Self {
-            comm,
-            last_error: None,
-        }
+        Self { comm, last_error: None }
     }
 
     fn record_err(&mut self, r: Result<(), crate::hsms::Error>) {
@@ -31,6 +30,7 @@ impl<'a> HsmsSsEntitySink<'a> {
         }
     }
 
+    /// 用此 sink 经适配器分发一条主发。
     /// Dispatch one primary through the adapter using this sink.
     pub fn received(&mut self, adapter: &EntityEventAdapter, msg: &dyn SecsMessage) {
         adapter.received(msg, self);
@@ -81,7 +81,6 @@ mod tests {
     use super::*;
     use crate::hsms::{HsmsCommunicateState, HsmsConnectionMode};
     use crate::hsms_ss::{HsmsSsCommunicator, HsmsSsCommunicatorConfig};
-    use crate::SecsMessage as _;
     use std::net::TcpListener;
     use std::sync::Arc;
     use std::thread;
@@ -89,6 +88,7 @@ mod tests {
 
     #[test]
     fn entity_ss_unrecognized_function_s1f0_and_s9f5() {
+        // Passive 只认识 S1F1；Active 发 S1F99 W → S1F0 应答 + S9F5 主发。
         // Passive knows S1F1 only; Active sends S1F99 W → S1F0 reply + S9F5 primary.
         let probe = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = probe.local_addr().unwrap();
@@ -118,16 +118,14 @@ mod tests {
         }
         active.open_active().unwrap();
         p.join().unwrap();
-        assert_eq!(
-            active.hsms_communicate_state(),
-            HsmsCommunicateState::Selected
-        );
+        assert_eq!(active.hsms_communicate_state(), HsmsCommunicateState::Selected);
 
         let adapter = EntityEventAdapter::new();
-        adapter.add_message_receive_listener(1, 1, |_| Ok(())); // stream 1 known
+        adapter.add_message_receive_listener(1, 1, |_| Ok(())); // stream 1 已知 / stream 1 known
         adapter.set_reply_sxf0(true);
         adapter.set_reply_s9fy(true);
 
+        // Passive 工作线程：取主发 → Entity 路由
         // Passive worker: take primary → entity route
         let pass = Arc::clone(&passive);
         let worker = thread::spawn(move || {
@@ -137,6 +135,7 @@ mod tests {
             assert!(sink.last_error.is_none(), "sink err={:?}", sink.last_error);
         });
 
+        // Active：S1F99 W — 期望事务应答为 S1F0
         // Active: S1F99 W — expect S1F0 as transaction reply
         let reply = active
             .send_data(1, 99, true, Secs2::empty())
@@ -146,17 +145,17 @@ mod tests {
         assert_eq!(reply.get_function(), 0);
         assert!(!reply.wbit());
 
-        // S9F5 arrives as primary on active
-        let s9 = active
-            .poll_data_message(Duration::from_secs(2))
-            .unwrap()
-            .expect("S9F5");
+        // S9F5 作为主发到达 Active / S9F5 arrives as primary on Active
+        let s9 = active.poll_data_message(Duration::from_secs(2)).unwrap().expect("S9F5");
         assert_eq!(s9.get_stream(), 9);
         assert_eq!(s9.get_function(), 5);
         assert!(!s9.wbit());
+        // MHEAD 体匹配原主发头（S1F99）
         // MHEAD body matches original primary header (S1F99)
+        // 原请求 system-bytes 在应答头中；MHEAD 是参考头
         // system-bytes of original request are in reply header; MHEAD is ref header
         for i in 0..4 {
+            // MHEAD 前 4 字节：session + stream/func
             // first 4 bytes of MHEAD: session + stream/func
             let _ = s9.secs2().get_byte_at(&[i]).unwrap();
         }

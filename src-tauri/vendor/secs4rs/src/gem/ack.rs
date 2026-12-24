@@ -1,11 +1,9 @@
+//! GEM 确认码（字节 → SECS-II Binary）。
 //! GEM acknowledge codes (byte → SECS-II Binary).
-//!
-//! Source: `Secs4Net.Gem` sealed ACK classes (`COMMACK`, `ONLACK`, `HCACK`, …).
-//! Shape: idiomatic `enum` + `code` / `secs2` / `from_code` (parity with `Get(byte)`).
 
 use crate::secs2::Secs2;
 
-/// Build `Binary` single-byte SECS-II for an ACK code.
+/// 为 ACK 码构建单字节 SECS-II `Binary`。 / Build `Binary` single-byte SECS-II for an ACK code.
 fn bin(code: u8) -> Secs2 {
     Secs2::binary([code]).expect("single-byte binary")
 }
@@ -21,12 +19,13 @@ macro_rules! gem_ack {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub enum $name {
             $($variant,)+
+            /// 未知 / 未定义码的哨兵（`0xFF` 或不匹配）。
             /// Sentinel for unknown / undefined codes (`0xFF` or unmatched).
             Undefined,
         }
 
         impl $name {
-            /// Raw byte code.
+            /// 原始字节码。 / Raw byte code.
             pub const fn code(self) -> u8 {
                 match self {
                     $(Self::$variant => $code,)+
@@ -34,12 +33,12 @@ macro_rules! gem_ack {
                 }
             }
 
-            /// SECS-II Binary representation (`S2.Binary(code)`).
+            /// SECS-II Binary 表示。 / SECS-II Binary representation.
             pub fn secs2(self) -> Secs2 {
                 bin(self.code())
             }
 
-            /// Lookup by code; unknown → `Undefined` (skips sentinel during match).
+            /// 按码查找；未知 → `Undefined`。 / Lookup by code; unknown → `Undefined`.
             pub const fn from_code(b: u8) -> Self {
                 match b {
                     $($code => Self::$variant,)+
@@ -47,7 +46,7 @@ macro_rules! gem_ack {
                 }
             }
 
-            /// Lookup from SECS-II Binary first byte (`Get(Secs2)`).
+            /// 从 SECS-II Binary 首字节查找。 / Lookup from SECS-II Binary first byte.
             pub fn from_secs2(value: &Secs2) -> crate::secs2::Result<Self> {
                 Ok(Self::from_code(value.get_byte_at(&[0])?))
             }
@@ -56,7 +55,7 @@ macro_rules! gem_ack {
 }
 
 gem_ack! {
-    /// COMMACK — S1F14 establish communications.
+    /// COMMACK — S1F14 建立通信。 / COMMACK — S1F14 establish communications.
     CommAck {
         Ok = 0x00,
         Denied = 0x01,
@@ -64,21 +63,21 @@ gem_ack! {
 }
 
 gem_ack! {
-    /// ONLACK — S1F18 online request.
+    /// ONLACK — S1F18 联机请求。 / ONLACK — S1F18 online request.
     OnlAck {
         Ok = 0x00,
     }
 }
 
 gem_ack! {
-    /// OFLACK — S1F16 offline request.
+    /// OFLACK — S1F16 脱机请求。 / OFLACK — S1F16 offline request.
     OflAck {
         Ok = 0x00,
     }
 }
 
 gem_ack! {
-    /// TIACK — S2F32 date/time set.
+    /// TIACK — S2F32 日期/时间设置。 / TIACK — S2F32 date/time set.
     TiAck {
         Ok = 0x00,
         NotDone = 0x01,
@@ -86,28 +85,28 @@ gem_ack! {
 }
 
 gem_ack! {
-    /// ACKC3 — S3 material status.
+    /// ACKC3 — S3 物料状态。 / ACKC3 — S3 material status.
     Ackc3 {
         Ok = 0x00,
     }
 }
 
 gem_ack! {
-    /// ACKC5 — S5 alarm.
+    /// ACKC5 — S5 报警。 / ACKC5 — S5 alarm.
     Ackc5 {
         Ok = 0x00,
     }
 }
 
 gem_ack! {
-    /// ACKC6 — S6 data collection.
+    /// ACKC6 — S6 数据采集。 / ACKC6 — S6 data collection.
     Ackc6 {
         Ok = 0x00,
     }
 }
 
 gem_ack! {
-    /// ACKC7 — S7 process program.
+    /// ACKC7 — S7 工艺程序。 / ACKC7 — S7 process program.
     Ackc7 {
         Accepted = 0x00,
         PermissionNotGranted = 0x01,
@@ -120,7 +119,7 @@ gem_ack! {
 }
 
 gem_ack! {
-    /// ACKC10 — S10 terminal services.
+    /// ACKC10 — S10 终端服务。 / ACKC10 — S10 terminal services.
     Ackc10 {
         AcceptedForDisplay = 0x00,
         MessageWillNotBeDisplayed = 0x01,
@@ -129,7 +128,7 @@ gem_ack! {
 }
 
 gem_ack! {
-    /// HCACK — host command.
+    /// HCACK — 主机命令。 / HCACK — host command.
     HcAck {
         Ok = 0x00,
         InvalidCommand = 0x01,
@@ -142,7 +141,7 @@ gem_ack! {
 }
 
 gem_ack! {
-    /// GRANT — multi-block inquire grant.
+    /// GRANT — 多块询问许可。 / GRANT — multi-block inquire grant.
     Grant {
         Ok = 0x00,
         Busy = 0x01,
@@ -150,7 +149,7 @@ gem_ack! {
 }
 
 gem_ack! {
-    /// GRANT6 — S6 multi-block grant.
+    /// GRANT6 — S6 多块许可。 / GRANT6 — S6 multi-block grant.
     Grant6 {
         Ok = 0x00,
         Busy = 0x01,
@@ -159,7 +158,7 @@ gem_ack! {
 }
 
 gem_ack! {
-    /// CMDA — remote command.
+    /// CMDA — 远程命令。 / CMDA — remote command.
     Cmda {
         Ok = 0x00,
         CommandDoesNotExist = 0x01,
@@ -168,7 +167,7 @@ gem_ack! {
 }
 
 gem_ack! {
-    /// DRACK — define report.
+    /// DRACK — 定义报告。 / DRACK — define report.
     Drack {
         Ok = 0x00,
         OutOfSpace = 0x01,
@@ -179,7 +178,7 @@ gem_ack! {
 }
 
 gem_ack! {
-    /// ERACK — enable/disable event report.
+    /// ERACK — 启用/禁用事件报告。 / ERACK — enable/disable event report.
     Erack {
         Ok = 0x00,
         Denied = 0x01,
@@ -187,7 +186,7 @@ gem_ack! {
 }
 
 gem_ack! {
-    /// LRACK — link event report.
+    /// LRACK — 链接事件报告。 / LRACK — link event report.
     Lrack {
         Ok = 0x00,
         OutOfSpace = 0x01,
@@ -198,6 +197,7 @@ gem_ack! {
     }
 }
 
+/// CEED — 采集事件启用/禁用（BOOLEAN，不是字节 ACK）。
 /// CEED — collection event enable/disable (BOOLEAN, not a byte ACK).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Ceed {
@@ -291,6 +291,7 @@ mod tests {
 
     #[test]
     fn binary_wire_true_ff_not_ack() {
+        // ACK 用 Binary(code)；与 BOOLEAN TRUE=0xFF 无关。
         // ACK uses Binary(code); unrelated to BOOLEAN TRUE=0xFF.
         let s = CommAck::Ok.secs2();
         assert_eq!(s.get_byte_at(&[0]).unwrap(), 0x00);

@@ -1,7 +1,8 @@
-//! SML message / data-item parsing (minimal oracle coverage).
+//! SML 报文与数据项解析（最小覆盖）。
+//! SML message / data-item parsing (minimal coverage).
 //!
-//! Source behavior: `SmlMessage.Of` for header + optional body.
-//! Not a full SML grammar — enough for Batch2 cases.
+//! 解析报文头与可选体；不是完整 SML 文法。
+//! Parses the message header plus optional body; not a full SML grammar.
 
 mod error;
 mod parse;

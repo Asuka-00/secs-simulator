@@ -19,7 +19,7 @@ autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
-description = "Idiomatic Rust SECS/GEM stack with result parity against Secs4Net"
+description = "Idiomatic Rust SECS/GEM stack based on secs4java8"
 readme = "README.md"
 keywords = [
     "secs",
@@ -33,11 +33,31 @@ categories = [
     "encoding",
 ]
 license = "Apache-2.0"
+repository = "https://github.com/Asuka-00/secs4rs"
 
 [lib]
 name = "secs4rs"
 path = "src/lib.rs"
 
-[dependencies]
+[[example]]
+name = "multi_connection_performance"
+path = "examples/multi_connection_performance.rs"
+
+[[example]]
+name = "performance"
+path = "examples/performance.rs"
+
+[dependencies.crossbeam-channel]
+version = "0.5"
+
+[dependencies.mio]
+version = "1"
+features = [
+    "net",
+    "os-poll",
+]
+
+[dependencies.socket2]
+version = "0.6"
 
 [dev-dependencies]

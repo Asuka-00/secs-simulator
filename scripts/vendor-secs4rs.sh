@@ -18,8 +18,14 @@ echo "Packaging secs4rs from: $SECS4RS_ROOT"
   cargo package -p secs4rs --allow-dirty --no-verify
 )
 
-# Resolve version from packaged crate name
-PKG_DIR="$SECS4RS_ROOT/target/package"
+# Resolve the package directory from Cargo's configured target directory.
+# This also handles workspaces that set target-dir in ~/.cargo/config.toml.
+TARGET_DIR="$(
+  cd "$SECS4RS_ROOT"
+  cargo metadata --format-version 1 --no-deps \
+    | python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])'
+)"
+PKG_DIR="$TARGET_DIR/package"
 CRATE_FILE="$(ls -1 "$PKG_DIR"/secs4rs-*.crate | sort -V | tail -1)"
 BASENAME="$(basename "$CRATE_FILE" .crate)"   # secs4rs-0.1.0
 VERSION="${BASENAME#secs4rs-}"

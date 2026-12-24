@@ -1,13 +1,15 @@
+//! 动态事件报告模型（Define-Report / Link / CEID）。
 //! Dynamic event-report models (Define-Report / Link / CEID).
 //!
-//! Source: `DynamicReport` / `DynamicLink` / `DynamicCollectionEvent`.
+//! 不可变值类型；注册表/体组装见 [`super::dynamic_config`]。
 //! Immutable value types; registry/body assembly in [`super::dynamic_config`].
 
 use crate::secs2::{self, Secs2};
 
+/// Define-Report 项（RPTID + VID）。不可变。
 /// Define-Report entry (RPTID + VIDs). Immutable.
 ///
-/// `ToS2F33Report` → `L <RPTID> <L <VID…>>`.
+/// `to_s2f33_report` → `L <RPTID> <L <VID…>>`。
 #[derive(Debug, Clone, PartialEq)]
 pub struct DynamicReport {
     report_id: Secs2,
@@ -16,12 +18,8 @@ pub struct DynamicReport {
 }
 
 impl DynamicReport {
-    /// `DynamicReport.NewInstance(reportId, alias, vids)`.
-    pub fn new(
-        report_id: Secs2,
-        alias: Option<String>,
-        vids: impl IntoIterator<Item = Secs2>,
-    ) -> Self {
+    /// 新建 Define-Report。 / Create a Define-Report.
+    pub fn new(report_id: Secs2, alias: Option<String>, vids: impl IntoIterator<Item = Secs2>) -> Self {
         Self {
             report_id,
             alias,
@@ -41,13 +39,13 @@ impl DynamicReport {
         &self.vids
     }
 
-    /// `ToS2F33Report()` → `L <RPTID> <L VIDs>`.
+    /// → `L <RPTID> <L VIDs>`。 / → `L <RPTID> <L VIDs>`.
     pub fn to_s2f33_report(&self) -> secs2::Result<Secs2> {
         let vids = Secs2::list(self.vids.iter().cloned())?;
         Secs2::list([self.report_id.clone(), vids])
     }
 
-    /// `FromS2F33Report` — alias cleared (source always null).
+    /// 从 S2F33 报告项解析；alias 清空。 / Parse from S2F33 report item; alias cleared.
     pub fn from_s2f33_report(secs2: &Secs2) -> secs2::Result<Self> {
         let report_id = secs2.get_item(&[0])?.clone();
         let vids_item = secs2.get_item(&[1])?;
@@ -56,6 +54,7 @@ impl DynamicReport {
     }
 }
 
+/// 采集事件（CEID），用于启用/禁用（S2F37）。不可变。
 /// Collection-Event (CEID) for enable/disable (S2F37). Immutable.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DynamicCollectionEvent {
@@ -64,7 +63,7 @@ pub struct DynamicCollectionEvent {
 }
 
 impl DynamicCollectionEvent {
-    /// `DynamicCollectionEvent.NewInstance(alias, ceid)`.
+    /// 新建采集事件。 / Create a collection event.
     pub fn new(alias: Option<String>, collection_event_id: Secs2) -> Self {
         Self {
             alias,
@@ -80,20 +79,21 @@ impl DynamicCollectionEvent {
         &self.collection_event_id
     }
 
-    /// `ToS2F37CollectionEvent()` — the CEID item itself.
+    /// CEID 项本身。 / The CEID item itself.
     pub fn to_s2f37_collection_event(&self) -> &Secs2 {
         &self.collection_event_id
     }
 
-    /// `FromS2F37CollectionEvent`.
+    /// 从 S2F37 CEID 项解析。 / Parse from S2F37 CEID item.
     pub fn from_s2f37_collection_event(secs2: Secs2) -> Self {
         Self::new(None, secs2)
     }
 }
 
+/// 事件–报告链接（CEID + RPTID）。不可变。
 /// Event–Report link (CEID + RPTIDs). Immutable.
 ///
-/// `ToS2F35Link` → `L <CEID> <L <RPTID…>>`.
+/// `to_s2f35_link` → `L <CEID> <L <RPTID…>>`。
 #[derive(Debug, Clone, PartialEq)]
 pub struct DynamicLink {
     collection_event: DynamicCollectionEvent,
@@ -101,11 +101,8 @@ pub struct DynamicLink {
 }
 
 impl DynamicLink {
-    /// `DynamicLink.NewInstance(ce, reportIds)`.
-    pub fn new(
-        collection_event: DynamicCollectionEvent,
-        report_ids: impl IntoIterator<Item = Secs2>,
-    ) -> Self {
+    /// 新建事件–报告链接。 / Create an event–report link.
+    pub fn new(collection_event: DynamicCollectionEvent, report_ids: impl IntoIterator<Item = Secs2>) -> Self {
         Self {
             collection_event,
             report_ids: report_ids.into_iter().collect(),
@@ -124,13 +121,13 @@ impl DynamicLink {
         &self.report_ids
     }
 
-    /// `ToS2F35Link()`.
+    /// 编码为 S2F35 链接项。 / Encode as S2F35 link item.
     pub fn to_s2f35_link(&self) -> secs2::Result<Secs2> {
         let rpts = Secs2::list(self.report_ids.iter().cloned())?;
         Secs2::list([self.collection_event_id().clone(), rpts])
     }
 
-    /// `FromS2F35Link`.
+    /// 从 S2F35 链接项解析。 / Parse from S2F35 link item.
     pub fn from_s2f35_link(secs2: &Secs2) -> secs2::Result<Self> {
         let ceid = secs2.get_item(&[0])?.clone();
         let rpts_item = secs2.get_item(&[1])?;
@@ -151,7 +148,7 @@ fn list_children(item: &Secs2) -> secs2::Result<Vec<Secs2>> {
 mod tests {
     use super::*;
 
-    /// U4 single-value leaf: path ends with element index 0.
+    /// U4 单值叶：路径以元素下标 0 结尾。 / U4 single-value leaf: path ends with element index 0.
     fn u4_val(s: &Secs2, path: &[usize]) -> i64 {
         let mut full = path.to_vec();
         full.push(0);
@@ -179,7 +176,7 @@ mod tests {
         assert_eq!(u4_val(&s2, &[1, 2]), 3);
 
         let r2 = DynamicReport::from_s2f33_report(&s2).unwrap();
-        assert!(r2.alias().is_none()); // FromS2F33 clears alias
+        assert!(r2.alias().is_none()); // 解析后清空 alias / parse clears alias
         assert_eq!(r2.vids().len(), 3);
         assert_eq!(u4_val(r2.report_id(), &[]), 101);
         assert_eq!(u4_val(&r2.vids()[1], &[]), 2);
@@ -191,13 +188,7 @@ mod tests {
         assert_eq!(ce.alias(), Some("E1"));
         assert_eq!(u4_val(ce.to_s2f37_collection_event(), &[]), 50);
 
-        let link = DynamicLink::new(
-            ce,
-            [
-                Secs2::uint4([101]).unwrap(),
-                Secs2::uint4([102]).unwrap(),
-            ],
-        );
+        let link = DynamicLink::new(ce, [Secs2::uint4([101]).unwrap(), Secs2::uint4([102]).unwrap()]);
         let s2 = link.to_s2f35_link().unwrap();
         assert_eq!(u4_val(&s2, &[0]), 50);
         assert_eq!(u4_val(&s2, &[1, 0]), 101);

@@ -869,7 +869,6 @@ impl SessionRuntime {
                     let stop_f = Arc::clone(&stop);
                     thread::spawn(move || {
                         let mut last = String::new();
-                        let mut last_err = String::new();
                         while !stop_f.load(Ordering::SeqCst) {
                             let still = {
                                 let g = match mgr.lock() {
@@ -880,18 +879,6 @@ impl SessionRuntime {
                             };
                             if !still {
                                 break;
-                            }
-
-                            if let Some(err) = c.take_last_open_error() {
-                                if err != last_err {
-                                    last_err = err.clone();
-                                    push_log(
-                                        &mgr,
-                                        &app_h,
-                                        &sid,
-                                        LogEntry::system(format!("open failed: {err}")),
-                                    );
-                                }
                             }
 
                             let label = hsms_state_label(c.hsms_communicate_state()).to_string();

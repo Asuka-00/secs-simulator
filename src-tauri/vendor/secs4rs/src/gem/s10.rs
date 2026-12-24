@@ -1,66 +1,45 @@
+//! GEM Stream-10 终端服务 ACK 辅助。
 //! GEM Stream-10 terminal-service ACK helpers.
-//!
-//! Source: `AbstractGem.S10fx` — **non-reply** primary send of S10Fy when W-bit set
-//! (Java/C# parity: `Send(10, func, false, ACKC10)`, not `Send(primary, …)`).
 
 use crate::hsms::HsmsMessage;
 use crate::hsms_ss::HsmsSsCommunicator;
-use crate::SecsMessage;
 
 use super::ack::Ackc10;
 use super::error::GemError;
 
-/// Shared Stream-10 ACK path (`S10fx`).
+/// 共用的 Stream-10 ACK 路径。
+/// Shared Stream-10 ACK path.
 ///
-/// Returns `Ok(false)` if primary has no W-bit (source returns null).
+/// 主发无 W-bit 则 `Ok(false)`。成功时发送**新主发** S10Fy（非事务应答）→ `Ok(true)`。
+/// Returns `Ok(false)` if primary has no W-bit.
 /// On success sends a **new primary** S10Fy (not a transaction reply) → `Ok(true)`.
-fn s10fx(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    func: i32,
-    ackc10: Ackc10,
-) -> Result<bool, GemError> {
+fn s10fx(comm: &HsmsSsCommunicator, primary: &HsmsMessage, func: i32, ackc10: Ackc10) -> Result<bool, GemError> {
     if !primary.wbit() {
         return Ok(false);
     }
-    // Parity: primary send, NOT data-reply (new system-bytes).
+    // 主发发送，不是 data-reply（新 system-bytes）。
+    // Primary send, not data-reply (new system-bytes).
     comm.send_data(10, func, false, ackc10.secs2())?;
     Ok(true)
 }
 
-/// S10F2 Terminal Request Acknowledge.
-pub fn s10f2(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    ackc10: Ackc10,
-) -> Result<bool, GemError> {
+/// S10F2 终端请求确认。 / S10F2 Terminal Request Acknowledge.
+pub fn s10f2(comm: &HsmsSsCommunicator, primary: &HsmsMessage, ackc10: Ackc10) -> Result<bool, GemError> {
     s10fx(comm, primary, 2, ackc10)
 }
 
-/// S10F4 Terminal Display Single Acknowledge.
-pub fn s10f4(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    ackc10: Ackc10,
-) -> Result<bool, GemError> {
+/// S10F4 终端单条显示确认。 / S10F4 Terminal Display Single Acknowledge.
+pub fn s10f4(comm: &HsmsSsCommunicator, primary: &HsmsMessage, ackc10: Ackc10) -> Result<bool, GemError> {
     s10fx(comm, primary, 4, ackc10)
 }
 
-/// S10F6 Terminal Display Multi Acknowledge.
-pub fn s10f6(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    ackc10: Ackc10,
-) -> Result<bool, GemError> {
+/// S10F6 终端多条显示确认。 / S10F6 Terminal Display Multi Acknowledge.
+pub fn s10f6(comm: &HsmsSsCommunicator, primary: &HsmsMessage, ackc10: Ackc10) -> Result<bool, GemError> {
     s10fx(comm, primary, 6, ackc10)
 }
 
-/// S10F10 Broadcast Acknowledge.
-pub fn s10f10(
-    comm: &HsmsSsCommunicator,
-    primary: &HsmsMessage,
-    ackc10: Ackc10,
-) -> Result<bool, GemError> {
+/// S10F10 广播确认。 / S10F10 Broadcast Acknowledge.
+pub fn s10f10(comm: &HsmsSsCommunicator, primary: &HsmsMessage, ackc10: Ackc10) -> Result<bool, GemError> {
     s10fx(comm, primary, 10, ackc10)
 }
 
@@ -91,7 +70,7 @@ mod tests {
         a_cfg.set_session_id(10).unwrap();
         a_cfg.set_connection_mode(HsmsConnectionMode::Active);
         a_cfg.set_socket_address(addr);
-        a_cfg.timeout().set_t3(0.3); // short T3 for S10 non-reply parity tests
+        a_cfg.timeout().set_t3(0.3); // S10 非应答测试用短 T3 / short T3 for S10 non-reply tests
         a_cfg.timeout().set_t6(5.0);
         let active = Arc::new(HsmsSsCommunicator::new_instance(a_cfg));
 
@@ -104,16 +83,15 @@ mod tests {
         }
         active.open_active().unwrap();
         p.join().unwrap();
-        assert_eq!(
-            active.hsms_communicate_state(),
-            HsmsCommunicateState::Selected
-        );
+        assert_eq!(active.hsms_communicate_state(), HsmsCommunicateState::Selected);
         (active, passive)
     }
 
     #[test]
     fn s10f2_is_primary_not_transaction_reply() {
-        // S10fx uses Send(10,f,false) — host's W-bit S10F1 transaction gets no reply;
+        // 以 Send(10,f,false) 发送——Host 的 W-bit S10F1 事务得不到应答；
+        // ACK 作为带新 system-bytes 的独立主发 S10F2 到达。
+        // Sends as a new primary — Host's W-bit S10F1 transaction gets no reply;
         // ACK arrives as a separate primary S10F2 with new system-bytes.
         let (active, passive) = open_pair();
 
@@ -139,9 +117,7 @@ mod tests {
             panic!("S10F2 primary not received");
         });
 
-        let err = active
-            .send_data(10, 1, true, Secs2::ascii("TID").unwrap())
-            .unwrap_err();
+        let err = active.send_data(10, 1, true, Secs2::ascii("TID").unwrap()).unwrap_err();
         assert!(matches!(err, crate::hsms::Error::TimeoutT3 { .. }));
 
         let s10f2_msg = ack_collector.join().unwrap();

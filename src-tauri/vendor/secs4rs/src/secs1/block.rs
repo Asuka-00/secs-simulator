@@ -1,8 +1,7 @@
+//! SECS-I 报文块（length + 10 字节头 + body + checksum）。
 //! SECS-I message block (length + 10-byte header + body + checksum).
-//!
-//! Source: `Secs1MessageBlock` / `AbstractSecs1MessageBlock`.
 
-/// One SECS-I wire block.
+/// 一个 SECS-I 线上块。 / One SECS-I wire block.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Secs1MessageBlock {
     bytes: Vec<u8>,
@@ -18,19 +17,19 @@ impl Secs1MessageBlock {
     pub const ZERO: i32 = 0;
     pub const ONE: i32 = 1;
 
-    /// Parse raw block bytes (`Secs1MessageBlock.Of`).
+    /// 解析原始块字节。 / Parse raw block bytes.
     pub fn of(bs: impl Into<Vec<u8>>) -> Self {
         let bs = bs.into();
         let mut length = -1_i32;
         let mut valid = false;
 
+        // 帧：length(1) + body(length) + checksum(2)；总长 13..=257。
         // Frame: length(1) + body(length) + checksum(2); total 13..=257.
         if (13..=257).contains(&bs.len()) {
             length = i32::from(bs[0]);
             if (10..=254).contains(&length) && (length as usize + 3) == bs.len() {
                 let mut i = length as usize;
-                let mut v = ((i32::from(bs[i + 1]) << 8) & 0x0000_FF00)
-                    | (i32::from(bs[i + 2]) & 0x0000_00FF);
+                let mut v = ((i32::from(bs[i + 1]) << 8) & 0x0000_FF00) | (i32::from(bs[i + 2]) & 0x0000_00FF);
                 while i > 0 {
                     v -= i32::from(bs[i]) & 0xFF;
                     i -= 1;
@@ -42,8 +41,7 @@ impl Secs1MessageBlock {
         if valid {
             let device_id = ((i32::from(bs[1]) << 8) & 0x0000_7F00) | (i32::from(bs[2]) & 0xFF);
             let ebit = (i32::from(bs[5]) & 0x80) == 0x80;
-            let block_number =
-                ((i32::from(bs[5]) << 8) & 0x0000_7F00) | (i32::from(bs[6]) & 0xFF);
+            let block_number = ((i32::from(bs[5]) << 8) & 0x0000_7F00) | (i32::from(bs[6]) & 0xFF);
             let is_first = block_number == Self::ZERO || block_number == Self::ONE;
             Self {
                 bytes: bs,
@@ -95,7 +93,7 @@ impl Secs1MessageBlock {
         &self.bytes
     }
 
-    /// Checksum result (== is_valid).
+    /// checksum 结果（== is_valid）。 / Checksum result (== is_valid).
     pub fn check_sum(&self) -> bool {
         self.valid
     }
@@ -115,6 +113,7 @@ impl Secs1MessageBlock {
         self.valid && next.valid && next.block_number == self.block_number + 1
     }
 
+    /// 块内 body 切片（10 字节头之后、2 字节 checksum 之前）。
     /// Body slice inside the block (after 10-byte header, before 2-byte checksum).
     pub fn body_bytes(&self) -> Option<&[u8]> {
         if !self.valid {

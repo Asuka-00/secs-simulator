@@ -1,45 +1,50 @@
-//! HSMS error kinds (distinguishable failure reasons).
+//! HSMS 可区分错误种类。
+//! HSMS distinguishable error kinds.
 
 use std::fmt;
 
+/// HSMS / 报文构造错误。
 /// HSMS / message construction errors.
+// 仅 PartialEq：`TimeoutT3.primary` 内嵌 `HsmsMessage`（Secs2 可能含浮点 → 无 Eq）。
 // PartialEq only: `TimeoutT3.primary` embeds `HsmsMessage` (Secs2 may hold floats → no Eq).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Error {
-    /// Header is not exactly 10 bytes.
+    /// 头不是恰好 10 字节 / Header is not exactly 10 bytes.
     HeaderByteLength,
-    /// Message length field lower than 10 (body + header).
+    /// 长度字段小于 10（体 + 头）/ Length field lower than 10 (body + header).
     LengthBytesLowerThanTen,
-    /// Control message body longer than allowed.
+    /// 控制报文体超过允许长度 / Control message body longer than allowed.
     ControlMessageLengthGreaterThanTen,
-    /// Incomplete buffer / short read.
+    /// 不完整缓冲 / 短读 / Incomplete buffer / short read.
     Truncated,
-    /// SECS-II body parse failed.
+    /// SECS-II 体解析失败 / SECS-II body parse failed.
     Secs2(crate::secs2::Error),
-    /// Socket peer closed / zero-length read (detect terminate).
+    /// 对端关闭 / 零长度读（detect terminate）/ Socket peer closed / zero-length read (detect terminate).
     DetectTerminate,
+    /// T3 数据报文应答超时（W-bit）。
     /// T3 data-message reply timeout (W-bit).
     ///
+    /// 携带未应答的 primary（`SecsWaitReplyMessageException` 参考报文）。
     /// Carries the unanswered primary (`SecsWaitReplyMessageException` reference message).
     TimeoutT3 {
-        /// Primary DATA that did not receive a reply.
+        /// 未收到应答的 primary DATA / Primary DATA that did not receive a reply.
         primary: super::message::HsmsMessage,
     },
-    /// T6 control-transaction reply timeout (SELECT/LINKTEST/…).
+    /// T6 控制事务应答超时（SELECT / LINKTEST / …）/ T6 control-transaction reply timeout (SELECT / LINKTEST / …).
     TimeoutT6,
-    /// T7 not-selected (passive wait for SELECT.req) timeout.
+    /// T7 未 Select（Passive 等待 SELECT.req）超时 / T7 not-selected (Passive wait for SELECT.req) timeout.
     TimeoutT7,
-    /// T8 network inter-character / incomplete-frame read timeout.
+    /// T8 网间字符 / 不完整帧读超时 / T8 network inter-character / incomplete-frame read timeout.
     TimeoutT8,
-    /// Passive first message was not SELECT.req.
+    /// Passive 首条报文不是 SELECT.req / Passive first message was not SELECT.req.
     PassiveNotSelectRequest,
-    /// Peer replied with REJECT.req to a transaction.
+    /// 对端以 REJECT.req 应答事务 / Peer replied with REJECT.req to a transaction.
     Reject,
-    /// Channel already shut down.
+    /// Channel 已关闭 / Channel already shut down.
     ChannelShutdown,
-    /// I/O error (timeout, broken pipe, etc.).
+    /// I/O 错误（超时、broken pipe 等）/ I/O error (timeout, broken pipe, etc.).
     Io(String),
-    /// Other HSMS protocol error.
+    /// 其他 HSMS 协议错误 / Other HSMS protocol error.
     Protocol(&'static str),
 }
 
@@ -73,9 +78,8 @@ impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
         if e.kind() == std::io::ErrorKind::UnexpectedEof {
             Self::DetectTerminate
-        } else if e.kind() == std::io::ErrorKind::TimedOut
-            || e.kind() == std::io::ErrorKind::WouldBlock
-        {
+        } else if e.kind() == std::io::ErrorKind::TimedOut || e.kind() == std::io::ErrorKind::WouldBlock {
+            // 在线 HSMS 读端映射为 TimeoutT8；其他调用点保持 Io。
             // Live HSMS reader maps this to TimeoutT8; other call sites keep Io.
             Self::Io(format!("timeout: {e}"))
         } else {
@@ -84,7 +88,7 @@ impl From<std::io::Error> for Error {
     }
 }
 
-/// Map socket read timeout to T8 (frame assembly on live channel).
+/// 将套接字读超时映射为 T8（在线 channel 组帧）/ Map socket read timeout to T8 (frame assembly on live channel).
 pub fn io_timeout_as_t8(e: Error) -> Error {
     match e {
         Error::Io(ref s) if s.starts_with("timeout:") => Error::TimeoutT8,
